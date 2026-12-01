@@ -55,6 +55,7 @@ def start_payment_attempt(*, reservation_id, voyageur, now=None):
 
         return Paiement.objects.create(
             reservation=reservation,
+            fournisseur=Paiement.Fournisseur.FEDAPAY,
             montant=reservation.montant_total,
         )
 

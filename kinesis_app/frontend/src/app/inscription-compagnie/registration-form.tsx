@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import PasswordInput from "@/components/password-input";
+import PasswordRequirements from "@/components/password-requirements";
 import TogoPhoneInput from "@/components/togo-phone-input";
 import OtpCodeInput from "@/components/otp-code-input";
 import { useState, type FormEvent } from "react";
@@ -51,6 +52,7 @@ function responseDetail(value: unknown): string | null {
 export default function CompanyRegistration() {
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [password, setPassword] = useState("");
   const [telephone, setTelephone] = useState("");
   const [telephoneSecondaire, setTelephoneSecondaire] = useState("");
   const [rccm, setRccm] = useState("TG-");
@@ -405,7 +407,19 @@ export default function CompanyRegistration() {
             <div className="company-form-grid">
               <label>
                 <span>Mot de passe</span>
-                <PasswordInput name="password" autoComplete="new-password" required minLength={8} />
+                <PasswordInput
+                  name="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  aria-describedby="company-password-requirements"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                <PasswordRequirements
+                  id="company-password-requirements"
+                  password={password}
+                />
               </label>
               <label>
                 <span>Confirmer le mot de passe</span>

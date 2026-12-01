@@ -690,20 +690,16 @@ export default function HomePage() {
             <div className="hero__gallery" aria-label="Autocar et intérieur de bus">
               <div className="hero__photo hero__photo--main">
                 <Image
-                  src="/images/hero-bus-exterior.png"
+                  src="/images/hero-bus-interior.png"
                   alt="Autocar de voyage moderne prêt à prendre la route"
                   fill
                   priority
                   sizes="(max-width: 700px) 94vw, (max-width: 960px) 52vw, 600px"
                 />
-                <div className="hero__photo-caption">
-                  <span>KINESIS · VOYAGES EN BUS</span>
-                  <strong>La route vous attend.</strong>
-                </div>
               </div>
               <div className="hero__photo hero__photo--inset">
                 <Image
-                  src="/images/hero-bus-interior.png"
+                  src="/images/hero-bus-exterior.png"
                   alt="Sièges lumineux à l’intérieur d’un autocar"
                   fill
                   sizes="(max-width: 700px) 54vw, (max-width: 960px) 30vw, 324px"

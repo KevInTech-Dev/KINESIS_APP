@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { BusFront, Luggage, UsersRound } from "lucide-react";
 import { toast } from "sonner";
 import KinesisLoader from "@/components/kinesis-loader";
@@ -18,7 +18,14 @@ import {
   reservationDraftKey,
   type ReservationDraft,
 } from "@/lib/reservation-draft";
+import {
+  formatSeatNumber,
+  getCachedSeatAvailability,
+  loadSeatAvailability,
+  type SeatAvailability,
+} from "@/lib/seat-availability";
 import ProfileAvatar from "@/components/profile-avatar";
+import VoyagesPageHeader from "@/components/voyages-page-header";
 import type { Voyage } from "@/lib/types";
 
 async function responseMessage(response: Response) {
@@ -45,49 +52,6 @@ function formatPrice(value: number | string) {
     : "Prix indisponible";
 }
 
-type SeatAvailability = {
-  voyage_id: string;
-  capacity: number;
-  occupied_seats: string[];
-};
-
-function formatSeatNumber(index: number) {
-  return `S${String(index).padStart(3, "0")}`;
-}
-
-function isSeatAvailability(value: unknown): value is SeatAvailability {
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !("voyage_id" in value) ||
-    typeof value.voyage_id !== "string" ||
-    !("capacity" in value) ||
-    typeof value.capacity !== "number" ||
-    !Number.isSafeInteger(value.capacity) ||
-    value.capacity < 1 ||
-    !("occupied_seats" in value) ||
-    !Array.isArray(value.occupied_seats) ||
-    !value.occupied_seats.every((seat) => typeof seat === "string")
-  ) {
-    return false;
-  }
-  const capacity = value.capacity;
-  const occupiedSeats = value.occupied_seats as string[];
-  return (
-    new Set(occupiedSeats).size === occupiedSeats.length &&
-    occupiedSeats.every((seat) => {
-      const index = Number(seat.slice(1));
-      return (
-        seat.startsWith("S") &&
-        Number.isSafeInteger(index) &&
-        index > 0 &&
-        index <= capacity &&
-        seat === formatSeatNumber(index)
-      );
-    })
-  );
-}
-
 function formatTripDate(date: string, time: string) {
   const formattedDate = new Intl.DateTimeFormat("fr-FR", {
     dateStyle: "long",
@@ -99,26 +63,81 @@ function formatTripDate(date: string, time: string) {
 export default function BookingPage({
   voyageId,
   passengerCount,
+  initialTrip,
+  initialDraft,
+  initialProfile,
+  initialSeatAvailability,
+  onEditPassengers,
 }: {
   voyageId: string;
   passengerCount: number;
+  initialTrip?: Voyage;
+  initialDraft?: ReservationDraft;
+  initialProfile?: UserProfile | null;
+  initialSeatAvailability?: SeatAvailability | null;
+  onEditPassengers?: () => void;
 }) {
   const router = useRouter();
+  const cachedTrip = getCachedVoyage(voyageId);
+  const startingTrip = initialTrip ?? cachedTrip;
+  const cachedSeats =
+    initialSeatAvailability ?? getCachedSeatAvailability(voyageId);
+  const startingSeatAvailability =
+    cachedSeats &&
+    startingTrip &&
+    cachedSeats.voyage_id === startingTrip.id_voyage &&
+    cachedSeats.capacity === startingTrip.place_totale
+      ? cachedSeats
+      : null;
   const [trip, setTrip] = useState<Voyage | null>(() =>
-    getCachedVoyage(voyageId),
+    startingTrip,
   );
   const [seatAvailability, setSeatAvailability] =
-    useState<SeatAvailability | null>(null);
-  const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [draft, setDraft] = useState<ReservationDraft | null>(null);
-  const [loading, setLoading] = useState(true);
+    useState<SeatAvailability | null>(startingSeatAvailability);
+  const hasManuallyChangedSeats = useRef(false);
+  const [selectedSeats, setSelectedSeats] = useState<string[]>(() => {
+    if (!startingSeatAvailability) return [];
+    const occupied = new Set(startingSeatAvailability.occupied_seats);
+    const passengerLimit =
+      initialDraft?.passengers.length ?? passengerCount;
+    const seats = (initialDraft?.selectedSeats ?? [])
+      .filter((seat) => {
+        const seatNumber = Number(seat.slice(1));
+        return (
+          !occupied.has(seat) &&
+          Number.isSafeInteger(seatNumber) &&
+          seat === formatSeatNumber(seatNumber) &&
+          seatNumber <= startingSeatAvailability.capacity
+        );
+      })
+      .slice(0, passengerLimit);
+    for (
+      let seatNumber = 1;
+      seatNumber <= startingSeatAvailability.capacity &&
+      seats.length < passengerLimit;
+      seatNumber += 1
+    ) {
+      const seat = formatSeatNumber(seatNumber);
+      if (!occupied.has(seat) && !seats.includes(seat)) seats.push(seat);
+    }
+    return seats;
+  });
+  const [profile, setProfile] = useState<UserProfile | null>(
+    initialProfile ?? null,
+  );
+  const [draft, setDraft] = useState<ReservationDraft | null>(
+    initialDraft ?? null,
+  );
+  const [loading, setLoading] = useState(
+    !(initialTrip && initialDraft && initialProfile !== undefined),
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [createdReservation, setCreatedReservation] = useState<string | null>(
     null,
   );
+  const [desktopStep, setDesktopStep] = useState<"seats" | "payment">("seats");
   const count = draft?.passengers.length ?? passengerCount;
   const occupiedSeats = useMemo(
     () => new Set(seatAvailability?.occupied_seats ?? []),
@@ -128,22 +147,20 @@ export default function BookingPage({
     ? Math.max(0, seatAvailability.capacity - seatAvailability.occupied_seats.length)
     : 0;
   const seatRows = useMemo(
-    () =>
-      seatAvailability
-        ? Array.from(
-            { length: Math.ceil(seatAvailability.capacity / 4) },
-            (_, rowIndex) => ({
-              number: rowIndex + 1,
-              seats: Array.from({ length: 4 }, (_, seatIndex) => {
-                const number = rowIndex * 4 + seatIndex + 1;
-                return number <= seatAvailability.capacity
-                  ? formatSeatNumber(number)
-                  : null;
-              }),
+    () => {
+      const capacity = seatAvailability?.capacity ?? trip?.place_totale ?? 0;
+      return Array.from(
+        { length: Math.ceil(capacity / 4) },
+        (_, rowIndex) => ({
+            number: rowIndex + 1,
+            seats: Array.from({ length: 4 }, (_, seatIndex) => {
+              const number = rowIndex * 4 + seatIndex + 1;
+              return number <= capacity ? formatSeatNumber(number) : null;
             }),
-          )
-        : [],
-    [seatAvailability],
+        }),
+      );
+    },
+    [seatAvailability?.capacity, trip?.place_totale],
   );
   const total = useMemo(
     () => (trip ? Number(trip.prix) * count : 0),
@@ -156,91 +173,111 @@ export default function BookingPage({
     async function loadSummary() {
       try {
         const [tripResponse, profileResponse, seatsResponse] = await Promise.all([
-          fetch(`/api/voyages/${encodeURIComponent(voyageId)}`, {
-            cache: "no-store",
-          }),
-          fetch("/api/auth/session", { cache: "no-store" }),
-          fetch(`/api/voyages/${encodeURIComponent(voyageId)}/sieges`, {
-            cache: "no-store",
-          }),
+          initialTrip
+            ? Promise.resolve(null)
+            : fetch(`/api/voyages/${encodeURIComponent(voyageId)}`, {
+                cache: "no-store",
+              }),
+          initialProfile !== undefined
+            ? Promise.resolve(null)
+            : fetch("/api/auth/session", { cache: "no-store" }),
+          loadSeatAvailability(voyageId, true),
         ]);
-        if (!tripResponse.ok) {
-          throw new Error(await responseMessage(tripResponse));
+        let tripData: Voyage;
+        if (initialTrip) {
+          tripData = initialTrip;
+        } else {
+          if (!tripResponse?.ok) {
+            throw new Error(
+              tripResponse
+                ? await responseMessage(tripResponse)
+                : "Le voyage n’a pas pu être chargé.",
+            );
+          }
+          const responseData: unknown = await tripResponse.json();
+          if (!isCachedVoyage(responseData)) {
+            throw new Error("Les informations reçues pour ce voyage sont invalides.");
+          }
+          tripData = responseData;
         }
-        const tripData: unknown = await tripResponse.json();
-        if (!isCachedVoyage(tripData)) {
-          throw new Error("Les informations reçues pour ce voyage sont invalides.");
-        }
-        if (!seatsResponse.ok) {
-          throw new Error(await responseMessage(seatsResponse));
-        }
-        const seatsData: unknown = await seatsResponse.json();
-        if (
-          !isSeatAvailability(seatsData) ||
-          seatsData.voyage_id !== tripData.id_voyage ||
-          seatsData.capacity !== tripData.place_totale
-        ) {
+        const seatsData = seatsResponse;
+        if (seatsData.capacity !== tripData.place_totale) {
           throw new Error("Le plan des sièges reçu pour ce voyage est invalide.");
         }
 
-        let currentProfile: UserProfile | null = null;
-        if (profileResponse.ok) {
-          const profileData: unknown = await profileResponse.json();
-          if (!isUserProfile(profileData)) {
-            throw new Error("Le profil reçu du serveur est invalide.");
-          }
-          currentProfile = profileData;
-        } else if (profileResponse.status !== 401) {
-          throw new Error(await responseMessage(profileResponse));
-        }
-
-        let storedDraft: ReservationDraft | null = null;
-        const storedValue = window.sessionStorage.getItem(
-          reservationDraftKey(voyageId),
-        );
-        if (storedValue) {
-          let parsedDraft: unknown;
-          try {
-            parsedDraft = JSON.parse(storedValue);
-          } catch {
-            throw new Error("Les informations de réservation sauvegardées sont invalides.");
-          }
-          if (!isReservationDraft(parsedDraft)) {
-            throw new Error("Les informations de réservation sauvegardées sont incomplètes.");
-          }
-          storedDraft = parsedDraft;
-        }
-
-        const passengersToSeat = storedDraft?.passengers.length ?? passengerCount;
-        const occupied = new Set(seatsData.occupied_seats);
-        const initialSeats = (storedDraft?.selectedSeats ?? [])
-          .filter((seat) => {
-            const seatIndex = Number(seat.slice(1));
-            return (
-              seat.startsWith("S") &&
-              Number.isSafeInteger(seatIndex) &&
-              seatIndex > 0 &&
-              seatIndex <= seatsData.capacity &&
-              seat === formatSeatNumber(seatIndex) &&
-              !occupied.has(seat)
+        let currentProfile: UserProfile | null = initialProfile ?? null;
+        if (initialProfile === undefined) {
+          if (profileResponse?.ok) {
+            const profileData: unknown = await profileResponse.json();
+            if (!isUserProfile(profileData)) {
+              throw new Error("Le profil reçu du serveur est invalide.");
+            }
+            currentProfile = profileData;
+          } else if (profileResponse?.status !== 401) {
+            throw new Error(
+              profileResponse
+                ? await responseMessage(profileResponse)
+                : "Le profil n’a pas pu être chargé.",
             );
-          })
-          .slice(0, passengersToSeat);
-        for (
-          let seatIndex = 1;
-          seatIndex <= seatsData.capacity && initialSeats.length < passengersToSeat;
-          seatIndex += 1
-        ) {
-          const seat = formatSeatNumber(seatIndex);
-          if (!occupied.has(seat) && !initialSeats.includes(seat)) {
-            initialSeats.push(seat);
           }
         }
 
+        let storedDraft: ReservationDraft | null = initialDraft ?? null;
+        if (!initialDraft) {
+          const storedValue = window.sessionStorage.getItem(
+            reservationDraftKey(voyageId),
+          );
+          if (storedValue) {
+            let parsedDraft: unknown;
+            try {
+              parsedDraft = JSON.parse(storedValue);
+            } catch {
+              throw new Error("Les informations de réservation sauvegardées sont invalides.");
+            }
+            if (!isReservationDraft(parsedDraft)) {
+              throw new Error("Les informations de réservation sauvegardées sont incomplètes.");
+            }
+            storedDraft = parsedDraft;
+          }
+        }
+
+        const occupied = new Set(seatsData.occupied_seats);
         if (!active) return;
         setTrip(tripData);
         setSeatAvailability(seatsData);
-        setSelectedSeats(initialSeats);
+        setSelectedSeats((currentSeats) => {
+          const passengerLimit =
+            storedDraft?.passengers.length ?? passengerCount;
+          const preferredSeats =
+            currentSeats.length > 0 || hasManuallyChangedSeats.current
+              ? currentSeats
+              : storedDraft?.selectedSeats ?? [];
+          const availableSeats = preferredSeats
+            .filter(
+              (seat) => {
+                const seatNumber = Number(seat.slice(1));
+                return (
+                  !occupied.has(seat) &&
+                  Number.isSafeInteger(seatNumber) &&
+                  seat === formatSeatNumber(seatNumber) &&
+                  seatNumber <= seatsData.capacity
+                );
+              },
+            )
+            .slice(0, passengerLimit);
+          for (
+            let seatNumber = 1;
+            seatNumber <= seatsData.capacity &&
+            availableSeats.length < passengerLimit;
+            seatNumber += 1
+          ) {
+            const seat = formatSeatNumber(seatNumber);
+            if (!occupied.has(seat) && !availableSeats.includes(seat)) {
+              availableSeats.push(seat);
+            }
+          }
+          return availableSeats;
+        });
         setProfile(currentProfile);
         setDraft(storedDraft);
       } catch (loadError: unknown) {
@@ -261,9 +298,16 @@ export default function BookingPage({
     return () => {
       active = false;
     };
-  }, [passengerCount, voyageId]);
+  }, [
+    initialDraft,
+    initialProfile,
+    initialTrip,
+    passengerCount,
+    voyageId,
+  ]);
 
   function saveSeatSelection(seats: string[]) {
+    hasManuallyChangedSeats.current = true;
     setSelectedSeats(seats);
     if (!draft) return;
     const updatedDraft: ReservationDraft = { ...draft, selectedSeats: seats };
@@ -281,19 +325,8 @@ export default function BookingPage({
 
   async function refreshSeatAvailability() {
     if (!trip) return;
-    const response = await fetch(
-      `/api/voyages/${encodeURIComponent(voyageId)}/sieges`,
-      { cache: "no-store" },
-    );
-    if (!response.ok) {
-      throw new Error(await responseMessage(response));
-    }
-    const payload: unknown = await response.json();
-    if (
-      !isSeatAvailability(payload) ||
-      payload.voyage_id !== trip.id_voyage ||
-      payload.capacity !== trip.place_totale
-    ) {
+    const payload = await loadSeatAvailability(voyageId, true);
+    if (payload.capacity !== trip.place_totale) {
       throw new Error("Le plan des sièges reçu du serveur est invalide.");
     }
     setSeatAvailability(payload);
@@ -427,7 +460,8 @@ export default function BookingPage({
   }
 
   return (
-    <main className="booking-page">
+    <main className="booking-page booking-desktop-shell">
+      <VoyagesPageHeader currentPage="detail" />
       <header className="booking-header">
         <Link className="traveler-brand" href="/" aria-label="Kinesis, accueil">
           <Image
@@ -457,7 +491,124 @@ export default function BookingPage({
         ) : null}
       </header>
 
+      <div
+        className={`booking-desktop-wizard${desktopStep === "payment" ? " is-payment-step" : ""}`}
+      >
+        <aside className="booking-desktop-sidebar" aria-label="Récapitulatif">
+          <Link
+            className="booking-desktop-sidebar__back"
+            href={`/voyages/${encodeURIComponent(voyageId)}`}
+          >
+            ← Modifier les passagers
+          </Link>
+          {trip ? (
+            <>
+              <p className="traveler-eyebrow">VOTRE VOYAGE</p>
+              <h1 className="booking-desktop-sidebar__route">
+                {trip.ville_depart_nom}
+                <span aria-hidden="true"> → </span>
+                {trip.ville_arrivee_nom}
+              </h1>
+              <p className="booking-desktop-sidebar__company">
+                {trip.compagnie_nom}
+              </p>
+              <p className="booking-desktop-sidebar__date">
+                {formatTripDate(trip.date_depart, trip.heure_depart)}
+              </p>
+              <div className="booking-desktop-sidebar__fare">
+                <span>Prix par passager</span>
+                <strong>{formatPrice(trip.prix)}</strong>
+              </div>
+            </>
+          ) : null}
+          {draft ? (
+            <div className="booking-desktop-sidebar__summary" aria-live="polite">
+              <p>
+                {draft.passengers.length} passager
+                {draft.passengers.length > 1 ? "s" : ""}
+              </p>
+              <ul>
+                {draft.passengers.map((name, index) => (
+                  <li key={`${index}-${name}`}>
+                    <span>{name}</span>
+                    <strong>
+                      {selectedSeats[index]
+                        ? `Siège ${selectedSeats[index].slice(1)}`
+                        : "À choisir"}
+                    </strong>
+                  </li>
+                ))}
+              </ul>
+              <div className="booking-desktop-sidebar__baggage">
+                <span>
+                  <Luggage aria-hidden="true" />
+                  Bagages
+                </span>
+                <strong>
+                  {draft.hasBaggage === null
+                    ? "Non précisé"
+                    : draft.hasBaggage
+                      ? "Oui"
+                      : "Non"}
+                </strong>
+              </div>
+              <div className="booking-desktop-sidebar__total">
+                <span>Total du voyage</span>
+                <strong>{formatPrice(total)}</strong>
+              </div>
+            </div>
+          ) : null}
+          <ol className="booking-desktop-steps" aria-label="Étapes de réservation">
+            <li className="is-complete">
+              <span>✓</span>
+              Informations
+              <small>Validé</small>
+            </li>
+            <li
+              className={desktopStep === "seats" ? "is-current" : "is-complete"}
+              aria-current={desktopStep === "seats" ? "step" : undefined}
+            >
+              <span>{desktopStep === "payment" ? "✓" : "2"}</span>
+              Sièges
+              <small>{desktopStep === "payment" ? "Validé" : "En cours"}</small>
+            </li>
+            <li className={desktopStep === "payment" ? "is-current" : ""}>
+              <span>3</span>
+              Paiement
+              <small>{desktopStep === "payment" ? "En cours" : "À compléter"}</small>
+            </li>
+          </ol>
+        </aside>
+
+        <div className="booking-desktop-workspace">
+          <div className="booking-desktop-stage-header">
+            <div>
+              <p className="traveler-eyebrow">
+                ÉTAPE {desktopStep === "seats" ? "2" : "3"} SUR 3
+              </p>
+              <strong>
+                {desktopStep === "seats"
+                  ? "Choix des sièges"
+                  : "Vérification et paiement"}
+              </strong>
+            </div>
+            <div className="booking-desktop-stage-progress" aria-hidden="true">
+              <span className="is-active" />
+              <span className="is-active" />
+              <span className={desktopStep === "payment" ? "is-active" : ""} />
+            </div>
+          </div>
+          <div className="booking-desktop-scroll">
       <section className="booking-content booking-summary-content">
+        {onEditPassengers ? (
+          <button
+            type="button"
+            className="booking-edit-passengers-mobile"
+            onClick={onEditPassengers}
+          >
+            ← Modifier les passagers
+          </button>
+        ) : null}
         <p className="traveler-eyebrow">DERNIÈRE ÉTAPE</p>
         <h1>Récapitulatif de votre voyage</h1>
         {loadError ? (
@@ -530,7 +681,7 @@ export default function BookingPage({
             </section>
 
             <section
-              className="booking-card booking-seat-card"
+              className="booking-card booking-seat-card booking-desktop-seat-step"
               aria-labelledby="booking-seat-heading"
             >
               <div className="booking-seat-heading">
@@ -550,23 +701,31 @@ export default function BookingPage({
                 </span>
               </div>
 
-              <div className="booking-seat-meta">
-                <strong>
-                  {availableSeatCount} place{availableSeatCount > 1 ? "s" : ""} disponible
-                  {availableSeatCount > 1 ? "s" : ""}
-                </strong>
-                <div
-                  className="booking-seat-legend"
-                  role="group"
-                  aria-label="Légende des sièges"
-                >
-                  <span><i className="is-available" />Disponible</span>
-                  <span><i className="is-selected" />Votre choix</span>
-                  <span><i className="is-occupied" />Occupé</span>
+              {seatAvailability ? (
+                <div className="booking-seat-meta">
+                  <strong>
+                    {availableSeatCount} place{availableSeatCount > 1 ? "s" : ""} disponible
+                    {availableSeatCount > 1 ? "s" : ""}
+                  </strong>
+                  <div
+                    className="booking-seat-legend"
+                    role="group"
+                    aria-label="Légende des sièges"
+                  >
+                    <span><i className="is-available" />Disponible</span>
+                    <span><i className="is-selected" />Votre choix</span>
+                    <span><i className="is-occupied" />Occupé</span>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <p className="booking-seat-loading" role="status">
+                  Actualisation du plan des sièges…
+                </p>
+              )}
 
-              <div className="booking-bus-frame">
+              <div
+                className={`booking-bus-frame${seatAvailability ? "" : " is-loading"}`}
+              >
                 <div className="booking-bus-front">
                   <span className="booking-bus-front__driver">
                     <BusFront aria-hidden="true" />
@@ -599,11 +758,13 @@ export default function BookingPage({
                           {seat ? (
                             <button
                               type="button"
-                              className={`booking-seat${selectedSeats.includes(seat) ? " is-selected" : ""}${occupiedSeats.has(seat) ? " is-occupied" : ""}`}
-                              disabled={occupiedSeats.has(seat) || submitting}
+                              className={`booking-seat${selectedSeats.includes(seat) ? " is-selected" : ""}${occupiedSeats.has(seat) ? " is-occupied" : ""}${!seatAvailability ? " is-loading" : ""}`}
+                              disabled={!seatAvailability || occupiedSeats.has(seat) || submitting}
                               aria-pressed={selectedSeats.includes(seat)}
                               aria-label={`Siège ${seat.slice(1)}, ${
-                                occupiedSeats.has(seat)
+                                !seatAvailability
+                                  ? "disponibilité en cours de vérification"
+                                  : occupiedSeats.has(seat)
                                   ? "occupé"
                                   : selectedSeats.includes(seat)
                                     ? "sélectionné"
@@ -640,7 +801,8 @@ export default function BookingPage({
                   </li>
                 ))}
               </ul>
-              {availableSeatCount < draft.passengers.length ? (
+              {seatAvailability &&
+              availableSeatCount < draft.passengers.length ? (
                 <p className="traveler-form-error" role="alert">
                   Il n’y a pas assez de sièges disponibles pour tous les passagers.
                 </p>
@@ -651,7 +813,7 @@ export default function BookingPage({
               </p>
             </section>
 
-            <section className="booking-card booking-summary-payment">
+            <section className="booking-card booking-summary-payment booking-desktop-payment-step">
               <div className="booking-total">
                 <span>Total à régler</span>
                 <strong>{formatPrice(total)}</strong>
@@ -667,7 +829,7 @@ export default function BookingPage({
                 </p>
               ) : null}
               <button
-                className="booking-submit"
+                className="booking-submit booking-mobile-payment-button"
                 type="button"
                 onClick={() => void pay()}
                 disabled={
@@ -696,6 +858,75 @@ export default function BookingPage({
           </>
         )}
       </section>
+          </div>
+          <footer className="booking-desktop-footer">
+            <div>
+              {desktopStep === "payment" ? (
+                <button
+                  type="button"
+                  className="booking-desktop-secondary"
+                  onClick={() => setDesktopStep("seats")}
+                  disabled={Boolean(createdReservation)}
+                >
+                  ← Retour aux sièges
+                </button>
+              ) : (
+                onEditPassengers ? (
+                  <button
+                    type="button"
+                    className="booking-desktop-secondary"
+                    onClick={onEditPassengers}
+                  >
+                    ← Modifier les passagers
+                  </button>
+                ) : (
+                  <Link
+                    className="booking-desktop-secondary"
+                    href={`/voyages/${encodeURIComponent(voyageId)}`}
+                  >
+                    ← Modifier les passagers
+                  </Link>
+                )
+              )}
+            </div>
+            {desktopStep === "seats" ? (
+              <button
+                className="booking-desktop-primary"
+                type="button"
+                onClick={() => setDesktopStep("payment")}
+                disabled={
+                  !draft ||
+                  !seatAvailability ||
+                  selectedSeats.length !== draft.passengers.length ||
+                  availableSeatCount < draft.passengers.length ||
+                  Boolean(profile && profile.role !== "VOYAGEUR")
+                }
+              >
+                Continuer vers le paiement →
+              </button>
+            ) : (
+              <button
+                className="booking-desktop-primary"
+                type="button"
+                onClick={() => void pay()}
+                disabled={
+                  submitting ||
+                  !draft ||
+                  !seatAvailability ||
+                  selectedSeats.length !== draft.passengers.length ||
+                  Boolean(profile && profile.role !== "VOYAGEUR")
+                }
+              >
+                {submitting
+                  ? "Préparation du paiement…"
+                  : createdReservation
+                    ? "Réessayer FedaPay →"
+                    : "Réserver et payer →"}
+              </button>
+            )}
+          </footer>
+        </div>
+      </div>
     </main>
   );
 }

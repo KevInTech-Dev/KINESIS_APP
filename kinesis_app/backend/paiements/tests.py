@@ -98,6 +98,7 @@ class PaiementServiceTests(TestCase):
 
         self.assertEqual(first.pk, second.pk)
         self.assertEqual(first.montant, Decimal("10000"))
+        self.assertEqual(first.fournisseur, Paiement.Fournisseur.FEDAPAY)
         self.assertEqual(first.statut, Paiement.Statut.EN_ATTENTE)
         self.reservation.refresh_from_db()
         self.assertEqual(

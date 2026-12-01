@@ -32,6 +32,7 @@ import KinesisLoader from "@/components/kinesis-loader";
 import { useListPagination } from "@/components/list-pagination";
 import ProfileAvatar from "@/components/profile-avatar";
 import PasswordInput from "@/components/password-input";
+import PasswordRequirements from "@/components/password-requirements";
 import TicketQrScanner from "@/components/ticket-qr-scanner";
 import RoleWorkspaceShell, {
   type RoleWorkspaceItem,
@@ -407,6 +408,7 @@ export default function AgentWorkspace() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [scanCode, setScanCode] = useState("");
+  const [newAgentPassword, setNewAgentPassword] = useState("");
   const [baggagePhotoSlots, setBaggagePhotoSlots] = useState<(string | null)[]>([
     null,
   ]);
@@ -900,7 +902,19 @@ export default function AgentWorkspace() {
             </label>
             <label>
               <span>Nouveau mot de passe</span>
-              <PasswordInput name="new_password" autoComplete="new-password" minLength={8} required />
+              <PasswordInput
+                name="new_password"
+                autoComplete="new-password"
+                minLength={8}
+                required
+                aria-describedby="agent-new-password-requirements"
+                value={newAgentPassword}
+                onChange={(event) => setNewAgentPassword(event.target.value)}
+              />
+              <PasswordRequirements
+                id="agent-new-password-requirements"
+                password={newAgentPassword}
+              />
             </label>
             <label>
               <span>Confirmer le nouveau mot de passe</span>

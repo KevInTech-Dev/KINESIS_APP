@@ -10,6 +10,7 @@ import {
 } from "react";
 import { ArrowRight, Building2 } from "lucide-react";
 import PasswordInput from "@/components/password-input";
+import PasswordRequirements from "@/components/password-requirements";
 import TogoPhoneInput from "@/components/togo-phone-input";
 import OtpCodeInput from "@/components/otp-code-input";
 import { isUserProfile } from "@/lib/user-profile";
@@ -465,7 +466,18 @@ export default function AuthPage() {
                     onChange={(event) => setPassword(event.target.value)}
                     required
                     minLength={mode === "register" ? 8 : undefined}
+                    aria-describedby={
+                      mode === "register"
+                        ? "auth-password-requirements"
+                        : undefined
+                    }
                   />
+                  {mode === "register" ? (
+                    <PasswordRequirements
+                      id="auth-password-requirements"
+                      password={password}
+                    />
+                  ) : null}
                 </label>
               ) : null}
               {!verificationPending && mode === "login" ? (
@@ -487,13 +499,6 @@ export default function AuthPage() {
                   />
                 </label>
               ) : null}
-              {mode === "register" && !verificationPending ? (
-                <p className="auth-password-hint">
-                  Au moins 8 caractères avec une majuscule, une minuscule, un
-                  chiffre et un caractère spécial.
-                </p>
-              ) : null}
-
               {feedback ? (
                 <p
                   className={`auth-feedback auth-feedback--${feedback.kind}`}

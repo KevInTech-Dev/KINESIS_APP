@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import PasswordInput from "@/components/password-input";
+import PasswordRequirements from "@/components/password-requirements";
 import { toast } from "sonner";
 import {
   getUserFacingApiError,
@@ -122,6 +123,11 @@ export default function PasswordResetConfirmForm() {
                 onChange={(event) => setPassword(event.target.value)}
                 required
                 minLength={8}
+                aria-describedby="reset-password-requirements"
+              />
+              <PasswordRequirements
+                id="reset-password-requirements"
+                password={password}
               />
             </label>
             <label>

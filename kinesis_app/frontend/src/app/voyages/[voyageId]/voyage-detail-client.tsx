@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { Voyage } from "@/lib/types";
 import KinesisLoader from "@/components/kinesis-loader";
+import BookingPage from "@/app/reservation/[voyageId]/booking-page";
 import VoyagesPageHeader from "@/components/voyages-page-header";
 import { getUserFacingErrorMessage } from "@/lib/user-facing-errors";
 import { cacheVoyages, getCachedVoyage, isCachedVoyage } from "@/lib/voyage-cache";
@@ -19,7 +20,12 @@ import { isUserProfile, type UserProfile } from "@/lib/user-profile";
 import {
   isReservationDraft,
   reservationDraftKey,
+  type ReservationDraft,
 } from "@/lib/reservation-draft";
+import {
+  loadSeatAvailability,
+  type SeatAvailability,
+} from "@/lib/seat-availability";
 
 type BaggageTariff = {
   id_tarif: string;
@@ -56,6 +62,8 @@ export default function VoyageDetailClient({
   const pathname = usePathname();
   const cachedTrip = getCachedVoyage(voyageId);
   const [trip, setTrip] = useState<Voyage | null>(() => cachedTrip);
+  const [seatAvailability, setSeatAvailability] =
+    useState<SeatAvailability | null>(null);
   const [loading, setLoading] = useState(() => !cachedTrip);
   const [error, setError] = useState("");
   const initialPassengerCount =
@@ -75,6 +83,10 @@ export default function VoyageDetailClient({
   const [baggageTariffError, setBaggageTariffError] = useState("");
   const [bookingError, setBookingError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [reservationStarted, setReservationStarted] = useState(false);
+  const [bookingDraft, setBookingDraft] = useState<ReservationDraft | null>(
+    null,
+  );
   const total = useMemo(
     () => (trip ? Number(trip.prix) * passengers : 0),
     [trip, passengers],
@@ -85,6 +97,24 @@ export default function VoyageDetailClient({
     const resetTimer = window.setTimeout(() => setSubmitting(false), 0);
     return () => window.clearTimeout(resetTimer);
   }, [pathname, voyageId]);
+
+  useEffect(() => {
+    if (!trip) return;
+    let active = true;
+    void loadSeatAvailability(voyageId)
+      .then((availability) => {
+        if (availability.capacity !== trip.place_totale) {
+          throw new Error("Le plan des sièges reçu pour ce voyage est invalide.");
+        }
+        if (active) setSeatAvailability(availability);
+      })
+      .catch((availabilityError: unknown) => {
+        console.error("Could not preload the seat map", availabilityError);
+      });
+    return () => {
+      active = false;
+    };
+  }, [trip, voyageId]);
 
   useEffect(() => {
     let active = true;
@@ -275,8 +305,6 @@ export default function VoyageDetailClient({
       return;
     }
 
-    const reservationPath =
-      `/reservation/${encodeURIComponent(trip.id_voyage)}?passagers=${passengers}`;
     try {
       const draft = { passengers: passengerNames, hasBaggage: baggageAnswer };
       if (!isReservationDraft(draft)) {
@@ -288,10 +316,14 @@ export default function VoyageDetailClient({
       );
       setSubmitting(true);
       if (!profile) {
+        const reservationPath =
+          `/reservation/${encodeURIComponent(trip.id_voyage)}?passagers=${passengers}`;
         router.push(`/connexion?next=${encodeURIComponent(reservationPath)}`);
         return;
       }
-      router.push(reservationPath);
+      setBookingDraft(draft);
+      setSubmitting(false);
+      setReservationStarted(true);
     } catch (saveError: unknown) {
       setBookingError(
         getUserFacingErrorMessage(
@@ -309,6 +341,20 @@ export default function VoyageDetailClient({
     return <KinesisLoader message="Chargement du voyage…" />;
   }
 
+  if (reservationStarted && trip && bookingDraft) {
+    return (
+      <BookingPage
+        voyageId={trip.id_voyage}
+        passengerCount={bookingDraft.passengers.length}
+        initialTrip={trip}
+        initialDraft={bookingDraft}
+        initialProfile={profile}
+        initialSeatAvailability={seatAvailability}
+        onEditPassengers={() => setReservationStarted(false)}
+      />
+    );
+  }
+
   return (
     <main className="voyage-detail-page">
       <VoyagesPageHeader currentPage="detail" />
@@ -322,12 +368,93 @@ export default function VoyageDetailClient({
       ) : null}
       {!loading && trip ? (
         <article className="voyage-detail-page__content">
-          <div className="voyage-detail__intro">
+          <aside className="voyage-booking-sidebar" aria-label="Récapitulatif">
             <Link href="/voyages" className="voyage-detail__back">
               <span aria-hidden="true">←</span> Tous les voyages
             </Link>
-          </div>
+            <p className="traveler-eyebrow">VOTRE VOYAGE</p>
+            <h1 className="voyage-booking-sidebar__route">
+              {trip.ville_depart_nom}
+              <span aria-hidden="true"> → </span>
+              {trip.ville_arrivee_nom}
+            </h1>
+            <p className="voyage-booking-sidebar__company">
+              {trip.compagnie_nom}
+            </p>
+            <p className="voyage-booking-sidebar__date">
+              {formatDate(trip.date_depart)} · {trip.heure_depart.slice(0, 5)}
+            </p>
+            <div className="voyage-booking-sidebar__fare">
+              <span>Prix par passager</span>
+              <strong>{formatPrice(trip.prix)}</strong>
+            </div>
+            <div className="voyage-booking-sidebar__summary" aria-live="polite">
+              <div>
+                <span>Passagers</span>
+                <strong>
+                  {passengers} personne{passengers > 1 ? "s" : ""}
+                </strong>
+              </div>
+              {passengerNames.map((name, index) => (
+                <div key={index}>
+                  <span>{name.trim() || `Passager ${index + 1}`}</span>
+                  <strong>Siège à choisir</strong>
+                </div>
+              ))}
+              <div>
+                <span>Bagages</span>
+                <strong>
+                  {baggageAnswer === null
+                    ? "À préciser"
+                    : baggageAnswer
+                      ? "Oui"
+                      : "Non"}
+                </strong>
+              </div>
+              <div className="voyage-booking-sidebar__total">
+                <span>Total du voyage</span>
+                <strong>{formatPrice(total)}</strong>
+              </div>
+            </div>
+            <ol className="voyage-booking-steps" aria-label="Étapes de réservation">
+              <li className="is-current" aria-current="step">
+                <span>1</span>
+                Informations
+                <small>En cours</small>
+              </li>
+              <li>
+                <span>2</span>
+                Sièges
+                <small>À compléter</small>
+              </li>
+              <li>
+                <span>3</span>
+                Paiement
+                <small>À compléter</small>
+              </li>
+            </ol>
+          </aside>
 
+          <div className="voyage-detail__workspace">
+            <div className="voyage-detail__stage-header">
+              <div>
+                <p className="traveler-eyebrow">ÉTAPE 1 SUR 3</p>
+                <strong>Informations des passagers</strong>
+              </div>
+              <div className="voyage-detail__stage-progress" aria-hidden="true">
+                <span className="is-active" />
+                <span />
+                <span />
+              </div>
+            </div>
+            <div className="voyage-detail__workspace-scroll">
+              <div className="voyage-detail__intro">
+                <Link href="/voyages" className="voyage-detail__back">
+                  <span aria-hidden="true">←</span> Tous les voyages
+                </Link>
+                <h2>Préparez votre réservation</h2>
+                <p>Renseignez les passagers avant de choisir leurs sièges.</p>
+              </div>
           <div className="voyage-detail__lower">
             <section className="voyage-detail__information">
               <div className="voyage-detail__information-heading">
@@ -553,6 +680,8 @@ export default function VoyageDetailClient({
                 Paiement sécurisé · Places bloquées pendant 10 minutes
               </p>
             </form>
+          </div>
+            </div>
           </div>
         </article>
       ) : null}

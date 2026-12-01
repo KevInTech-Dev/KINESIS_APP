@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import PasswordInput from "@/components/password-input";
+import PasswordRequirements from "@/components/password-requirements";
 import { toast } from "sonner";
 import {
   getUserFacingApiError,
@@ -177,6 +178,11 @@ export default function AgentActivationForm() {
                 onChange={(event) => setPassword(event.target.value)}
                 required
                 minLength={8}
+                aria-describedby="agent-activation-password-requirements"
+              />
+              <PasswordRequirements
+                id="agent-activation-password-requirements"
+                password={password}
               />
             </label>
             <label>
