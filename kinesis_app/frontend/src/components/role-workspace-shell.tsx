@@ -2,11 +2,20 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { Bell, LogOut, type LucideIcon } from "lucide-react";
 import SidebarProfileMenu from "@/components/sidebar-profile-menu";
 import ProfileEditDialog from "@/components/profile-edit-dialog";
 import ProfileViewDialog from "@/components/profile-view-dialog";
+import NotificationsPanel, {
+  type NotificationPanelItem,
+} from "@/components/notifications-panel";
 import {
   Sidebar,
   SidebarContent,
@@ -42,9 +51,15 @@ type RoleWorkspaceShellProps = {
   activeId: string;
   items: RoleWorkspaceItem[];
   notificationCount?: number;
+  notifications?: NotificationPanelItem[];
+  notificationsLoading?: boolean;
+  notificationsSaving?: boolean;
+  notificationsError?: string | null;
   workspaceClassName?: string;
   onSelect: (id: string) => void;
   onNotificationsClick?: () => void;
+  onNotificationRead?: (id: string) => void;
+  onMarkAllNotificationsRead?: () => void;
   onProfileUpdated: (profile: UserProfile) => void;
   onLogout: () => void;
   children: ReactNode;
@@ -57,9 +72,15 @@ export default function RoleWorkspaceShell({
   activeId,
   items,
   notificationCount = 0,
+  notifications = [],
+  notificationsLoading = false,
+  notificationsSaving = false,
+  notificationsError,
   workspaceClassName,
   onSelect,
   onNotificationsClick,
+  onNotificationRead,
+  onMarkAllNotificationsRead,
   onProfileUpdated,
   onLogout,
   children,
@@ -67,11 +88,19 @@ export default function RoleWorkspaceShell({
   const [profileDialog, setProfileDialog] = useState<"view" | "edit" | null>(
     null,
   );
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const groups: { id: "operations" | "account"; label: string }[] = [
     { id: "operations", label: "Navigation" },
     { id: "account", label: "Compte" },
   ];
-  const groupedItems = items.filter((item) => item.id !== "profile");
+  const groupedItems = items.filter(
+    (item) => item.id !== "profile" && item.id !== "notifications",
+  );
+
+  const openNotifications = useCallback(() => {
+    setNotificationsOpen(true);
+    onNotificationsClick?.();
+  }, [onNotificationsClick]);
 
   useEffect(() => {
     const publishMobileState = () => {
@@ -142,8 +171,8 @@ export default function RoleWorkspaceShell({
       const tabId = (event as CustomEvent<string>).detail;
       const item = items.find((candidate) => candidate.id === tabId);
       if (!item || item.href) return;
-      if (item.id === "notifications" && onNotificationsClick) {
-        onNotificationsClick();
+      if (item.id === "notifications") {
+        openNotifications();
       } else {
         onSelect(item.id);
       }
@@ -152,7 +181,7 @@ export default function RoleWorkspaceShell({
     return () => {
       window.removeEventListener("kinesis:role-mobile-tab-request", handleMobileTabRequest);
     };
-  }, [items, onNotificationsClick, onSelect]);
+  }, [items, onSelect, openNotifications]);
 
   return (
     <TooltipProvider>
@@ -283,7 +312,9 @@ export default function RoleWorkspaceShell({
                   className="role-workspace__action"
                   aria-label={`Notifications, ${notificationCount} non lue(s)`}
                   title="Notifications"
-                  onClick={onNotificationsClick}
+                  aria-haspopup="dialog"
+                  aria-expanded={notificationsOpen}
+                  onClick={openNotifications}
                 >
                   <Bell aria-hidden="true" />
                   {notificationCount > 0 ? (
@@ -327,6 +358,17 @@ export default function RoleWorkspaceShell({
           onClose={() => setProfileDialog(null)}
         />
       ) : null}
+      <NotificationsPanel
+        open={notificationsOpen}
+        notifications={notifications}
+        loading={notificationsLoading}
+        saving={notificationsSaving}
+        error={notificationsError}
+        onClose={() => setNotificationsOpen(false)}
+        onMarkRead={onNotificationRead}
+        onMarkAllRead={onMarkAllNotificationsRead}
+        onRetry={onNotificationsClick}
+      />
     </TooltipProvider>
   );
 }

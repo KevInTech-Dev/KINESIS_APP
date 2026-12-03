@@ -1039,8 +1039,21 @@ export default function AdministrationWorkspace() {
       activeId={section}
       items={workspaceItems}
       notificationCount={unreadNotificationCount}
+      notifications={notifications.map((notification) => ({
+        id: notification.id_notification,
+        title: notification.titre,
+        message: notification.message,
+        type: notification.type,
+        read: notification.lue,
+        createdAt: notification.date_creation,
+      }))}
+      notificationsLoading={notificationsLoading}
+      notificationsSaving={notificationsSaving}
+      notificationsError={notificationsError}
       onSelect={selectSection}
-      onNotificationsClick={() => selectSection("notifications")}
+      onNotificationsClick={() => void loadNotifications()}
+      onNotificationRead={(id) => void markNotificationRead(id)}
+      onMarkAllNotificationsRead={() => void markAllNotificationsRead()}
       onProfileUpdated={setProfile}
       onLogout={() => void signOut()}
     >

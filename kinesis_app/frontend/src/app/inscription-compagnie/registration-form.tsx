@@ -49,10 +49,25 @@ function responseDetail(value: unknown): string | null {
   return null;
 }
 
+function validateRegistrationStep(step: HTMLElement) {
+  const controls = step.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+  >("input, select, textarea");
+  const invalidControl = Array.from(controls).find(
+    (control) => !control.checkValidity(),
+  );
+  if (!invalidControl) return true;
+  invalidControl.reportValidity();
+  invalidControl.focus();
+  return false;
+}
+
 export default function CompanyRegistration() {
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [password, setPassword] = useState("");
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
+  const [registrationStep, setRegistrationStep] = useState(1);
   const [telephone, setTelephone] = useState("");
   const [telephoneSecondaire, setTelephoneSecondaire] = useState("");
   const [rccm, setRccm] = useState("TG-");
@@ -65,7 +80,23 @@ export default function CompanyRegistration() {
   async function submitRegistration(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    const activeLevel = form.querySelector<HTMLElement>(
+      `.company-registration-level[data-registration-step="${registrationStep}"]`,
+    );
+    if (!activeLevel || !validateRegistrationStep(activeLevel)) return;
+    if (registrationStep < 2) {
+      setFeedback(null);
+      setRegistrationStep((step) => step + 1);
+      return;
+    }
     const formData = new FormData(form);
+    if (formData.get("password") !== formData.get("password_confirmation")) {
+      setFeedback({
+        kind: "error",
+        message: "Les mots de passe ne correspondent pas.",
+      });
+      return;
+    }
     const rccm = String(formData.get("rccm") ?? "").replace(/^TG-/i, "");
     formData.set("rccm", `TG-${rccm}`);
     setSubmitting(true);
@@ -99,6 +130,9 @@ export default function CompanyRegistration() {
       form.reset();
       setTelephone("");
       setTelephoneSecondaire("");
+      setPassword("");
+      setPasswordConfirmation("");
+      setRegistrationStep(1);
       if (response.status === 202) {
         setRccm("TG-");
         setVerificationEmail(String(formData.get("email") ?? ""));
@@ -286,156 +320,208 @@ export default function CompanyRegistration() {
             </Link>
           </div>
         ) : (
-        <form className="company-form" onSubmit={submitRegistration}>
-          <fieldset>
-            <legend>Votre compagnie</legend>
-            <div className="company-form-grid">
-              <label>
-                <span>Raison sociale</span>
-                <input name="raison_sociale" required maxLength={150} />
-              </label>
-              <label>
-                <span>Nom commercial</span>
-                <input name="nom_commercial" required maxLength={150} />
-              </label>
-              <label>
-                <span>Adresse e-mail</span>
-                <input name="email" type="email" autoComplete="email" required />
-              </label>
-              <label>
-                <span>Téléphone principal</span>
-                <TogoPhoneInput
-                  name="telephone"
-                  required
-                  value={telephone}
-                  onChange={(value) =>
-                    setTelephone(formatTogoPhoneInput(value))
-                  }
-                />
-              </label>
-              <label>
-                <span>Téléphone secondaire <small>(facultatif)</small></span>
-                <TogoPhoneInput
-                  name="telephone_secondaire"
-                  value={telephoneSecondaire}
-                  onChange={(value) =>
-                    setTelephoneSecondaire(formatTogoPhoneInput(value))
-                  }
-                />
-              </label>
-              <label>
-                <span>Adresse <small>(facultatif)</small></span>
-                <input name="adresse" maxLength={255} />
-              </label>
-              <label>
-                <span>NIF</span>
-                <input
-                  name="nif"
-                  inputMode="numeric"
-                  pattern="[0-9]{1,10}"
-                  required
-                  maxLength={10}
-                  onChange={(event) => {
-                    event.currentTarget.value = event.currentTarget.value
-                      .replace(/\D/g, "")
-                      .slice(0, 10);
-                  }}
-                />
-              </label>
-              <label>
-                <span>RCCM</span>
-                <div className="company-rccm-input">
-                  <input
-                    name="rccm"
-                    value={rccm}
+        <form
+          className="company-form"
+          onSubmit={submitRegistration}
+          noValidate
+        >
+          <p className="company-registration-progress" aria-live="polite">
+            Étape {registrationStep} sur 2
+          </p>
+          <div
+            className="company-registration-level"
+            data-registration-step="1"
+            hidden={registrationStep !== 1}
+          >
+            <fieldset>
+              <legend>Votre compagnie</legend>
+              <div className="company-form-grid">
+                <label>
+                  <span>Raison sociale</span>
+                  <input name="raison_sociale" required maxLength={150} />
+                </label>
+                <label>
+                  <span>Nom commercial</span>
+                  <input name="nom_commercial" required maxLength={150} />
+                </label>
+                <label>
+                  <span>Adresse e-mail</span>
+                  <input name="email" type="email" autoComplete="email" required />
+                </label>
+                <label>
+                  <span>Téléphone principal</span>
+                  <TogoPhoneInput
+                    name="telephone"
                     required
-                    maxLength={50}
+                    value={telephone}
+                    onChange={(value) =>
+                      setTelephone(formatTogoPhoneInput(value))
+                    }
+                  />
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Coordonnées et informations légales</legend>
+              <div className="company-form-grid">
+                <label>
+                  <span>Téléphone secondaire <small>(facultatif)</small></span>
+                  <TogoPhoneInput
+                    name="telephone_secondaire"
+                    value={telephoneSecondaire}
+                    onChange={(value) =>
+                      setTelephoneSecondaire(formatTogoPhoneInput(value))
+                    }
+                  />
+                </label>
+                <label>
+                  <span>Adresse <small>(facultatif)</small></span>
+                  <input name="adresse" maxLength={255} />
+                </label>
+                <label>
+                  <span>NIF</span>
+                  <input
+                    name="nif"
+                    inputMode="numeric"
+                    pattern="[0-9]{1,10}"
+                    required
+                    maxLength={10}
                     onChange={(event) => {
-                      const entered = event.currentTarget.value.toUpperCase();
-                      setRccm(
-                        entered.startsWith("TG-")
-                          ? entered
-                          : `TG-${entered.replace(/^TG-/i, "")}`,
-                      );
-                    }}
-                    onKeyDown={(event) => {
-                      const input = event.currentTarget;
-                      const start = input.selectionStart;
-                      const end = input.selectionEnd;
-                      if (
-                        (event.key === "Backspace" || event.key === "Delete") &&
-                        start !== null &&
-                        end !== null &&
-                        ((start === end &&
-                          ((event.key === "Backspace" && start <= 3) ||
-                            (event.key === "Delete" && start < 3))) ||
-                          (start < 3 && end > start))
-                      ) {
-                        event.preventDefault();
-                      }
+                      event.currentTarget.value = event.currentTarget.value
+                        .replace(/\D/g, "")
+                        .slice(0, 10);
                     }}
                   />
-                </div>
+                </label>
+                <label>
+                  <span>RCCM</span>
+                  <div className="company-rccm-input">
+                    <input
+                      name="rccm"
+                      value={rccm}
+                      required
+                      maxLength={50}
+                      onChange={(event) => {
+                        const entered = event.currentTarget.value.toUpperCase();
+                        setRccm(
+                          entered.startsWith("TG-")
+                            ? entered
+                            : `TG-${entered.replace(/^TG-/i, "")}`,
+                        );
+                      }}
+                      onKeyDown={(event) => {
+                        const input = event.currentTarget;
+                        const start = input.selectionStart;
+                        const end = input.selectionEnd;
+                        if (
+                          (event.key === "Backspace" || event.key === "Delete") &&
+                          start !== null &&
+                          end !== null &&
+                          ((start === end &&
+                            ((event.key === "Backspace" && start <= 3) ||
+                              (event.key === "Delete" && start < 3))) ||
+                            (start < 3 && end > start))
+                        ) {
+                          event.preventDefault();
+                        }
+                      }}
+                    />
+                  </div>
+                </label>
+              </div>
+              <label>
+                <span>Description <small>(facultatif)</small></span>
+                <textarea name="description" rows={3} />
               </label>
-            </div>
-            <label>
-              <span>Description <small>(facultatif)</small></span>
-              <textarea name="description" rows={3} />
-            </label>
-          </fieldset>
+            </fieldset>
+          </div>
 
-          <fieldset>
-            <legend>Documents à fournir</legend>
-            <div className="company-form-grid">
-              <label>
-                <span>Carte CFE <small>(image obligatoire)</small></span>
-                <input name="carte_cfe" type="file" accept="image/*" required />
-              </label>
-              <label>
-                <span>Pièce d’identité du gérant <small>(image obligatoire)</small></span>
-                <input name="piece_identite_gerant" type="file" accept="image/*" required />
-              </label>
-              <label>
-                <span>Logo <small>(facultatif)</small></span>
-                <input name="logo" type="file" accept="image/*" />
-              </label>
-            </div>
-          </fieldset>
+          <div
+            className="company-registration-level"
+            data-registration-step="2"
+            hidden={registrationStep !== 2}
+          >
+            <fieldset>
+              <legend>Documents à fournir</legend>
+              <div className="company-form-grid">
+                <label>
+                  <span>Carte CFE <small>(image obligatoire)</small></span>
+                  <input name="carte_cfe" type="file" accept="image/*" required />
+                </label>
+                <label>
+                  <span>Pièce d’identité du gérant <small>(image obligatoire)</small></span>
+                  <input name="piece_identite_gerant" type="file" accept="image/*" required />
+                </label>
+                <label>
+                  <span>Logo <small>(facultatif)</small></span>
+                  <input name="logo" type="file" accept="image/*" />
+                </label>
+              </div>
+            </fieldset>
 
-          <fieldset>
-            <legend>Sécurité du compte</legend>
-            <div className="company-form-grid">
-              <label>
-                <span>Mot de passe</span>
-                <PasswordInput
-                  name="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                  aria-describedby="company-password-requirements"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-                <PasswordRequirements
-                  id="company-password-requirements"
-                  password={password}
-                />
-              </label>
-              <label>
-                <span>Confirmer le mot de passe</span>
-                <PasswordInput name="password_confirmation" autoComplete="new-password" required minLength={8} />
-              </label>
-            </div>
-          </fieldset>
+            <fieldset>
+              <legend>Sécurité du compte</legend>
+              <div className="company-form-grid">
+                <label>
+                  <span>Mot de passe</span>
+                  <PasswordInput
+                    name="password"
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    aria-describedby="company-password-requirements"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                  <PasswordRequirements
+                    id="company-password-requirements"
+                    password={password}
+                  />
+                </label>
+                <label>
+                  <span>Confirmer le mot de passe</span>
+                  <PasswordInput
+                    name="password_confirmation"
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    value={passwordConfirmation}
+                    onChange={(event) =>
+                      setPasswordConfirmation(event.target.value)
+                    }
+                  />
+                </label>
+              </div>
+            </fieldset>
+          </div>
 
           {feedback ? (
             <p className={`auth-feedback auth-feedback--${feedback.kind}`} role="status">
               {feedback.message}
             </p>
           ) : null}
-          <button className="auth-submit" type="submit" disabled={submitting}>
-            {submitting ? "Envoi du dossier…" : "Soumettre ma demande"}
-          </button>
+          <div className="company-registration-actions">
+            {registrationStep > 1 ? (
+              <button
+                className="company-registration-previous"
+                type="button"
+                onClick={() => {
+                  setFeedback(null);
+                  setRegistrationStep((step) => step - 1);
+                }}
+              >
+                Précédent
+              </button>
+            ) : null}
+            <button className="auth-submit" type="submit" disabled={submitting}>
+              {submitting
+                ? "Envoi du dossier…"
+                : registrationStep === 2
+                  ? "Soumettre ma demande"
+                  : "Suivant"}
+            </button>
+          </div>
         </form>
         )}
         <p className="auth-switch">

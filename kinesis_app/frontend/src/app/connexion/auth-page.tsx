@@ -34,6 +34,19 @@ function filterPersonNameInput(value: string) {
   return value.replace(INVALID_PERSON_NAME_CHARACTERS, "");
 }
 
+function validateRegistrationStep(fieldset: HTMLFieldSetElement) {
+  const controls = fieldset.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+  >("input, select, textarea");
+  const invalidControl = Array.from(controls).find(
+    (control) => !control.checkValidity(),
+  );
+  if (!invalidControl) return true;
+  invalidControl.reportValidity();
+  invalidControl.focus();
+  return false;
+}
+
 function subscribeToPendingVerification(callback: () => void) {
   window.addEventListener("storage", callback);
   window.addEventListener(PENDING_EMAIL_VERIFICATION_EVENT, callback);
@@ -122,6 +135,7 @@ export default function AuthPage() {
     () => "",
   );
   const [mode, setMode] = useState<AuthMode>("login");
+  const [registrationStep, setRegistrationStep] = useState(1);
   const [email, setEmail] = useState("");
   const [nom, setNom] = useState("");
   const [prenoms, setPrenoms] = useState("");
@@ -136,6 +150,24 @@ export default function AuthPage() {
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (mode === "register") {
+      const currentStep = event.currentTarget.querySelector<HTMLFieldSetElement>(
+        `fieldset[data-registration-step="${registrationStep}"]`,
+      );
+      if (!currentStep || !validateRegistrationStep(currentStep)) return;
+      if (registrationStep === 1) {
+        setFeedback(null);
+        setRegistrationStep(2);
+        return;
+      }
+      if (password !== passwordConfirmation) {
+        setFeedback({
+          kind: "error",
+          message: "Les mots de passe ne correspondent pas.",
+        });
+        return;
+      }
+    }
     setSubmitting(true);
     setFeedback(null);
 
@@ -316,7 +348,7 @@ export default function AuthPage() {
 
   return (
     <main
-      className={`auth-page ${mode === "login" && !verificationPending ? "auth-page--login" : ""}`}
+      className={`auth-page ${mode === "register" && !verificationPending ? "auth-page--register" : ""} ${mode === "login" && !verificationPending ? "auth-page--login" : ""}`}
     >
       <Link className="auth-brand" href="/" aria-label="Kinesis, accueil">
         <Image src="/kinesis-mark.png" width={48} height={48} alt="" priority />
@@ -366,6 +398,7 @@ export default function AuthPage() {
                   className={mode === "login" ? "is-active" : ""}
                   onClick={() => {
                     setMode("login");
+                    setRegistrationStep(1);
                     setFeedback(null);
                   }}
                 >
@@ -378,6 +411,7 @@ export default function AuthPage() {
                   className={mode === "register" ? "is-active" : ""}
                   onClick={() => {
                     setMode("register");
+                    setRegistrationStep(1);
                     setFeedback(null);
                   }}
                 >
@@ -386,7 +420,11 @@ export default function AuthPage() {
               </div>
             ) : null}
 
-            <form className="auth-form" onSubmit={submitAuth}>
+            <form
+              className="auth-form"
+              onSubmit={submitAuth}
+              noValidate={mode === "register"}
+            >
               {verificationPending ? (
                 <>
                   <label>
@@ -408,42 +446,94 @@ export default function AuthPage() {
                 </>
               ) : mode === "register" ? (
                 <>
-                  <label>
-                    <span>Nom</span>
-                    <input
-                      autoComplete="family-name"
-                      value={nom}
-                      onChange={(event) =>
-                        setNom(filterPersonNameInput(event.target.value))
-                      }
-                      required
-                      maxLength={100}
-                    />
-                  </label>
-                  <label>
-                    <span>Prénoms</span>
-                    <input
-                      autoComplete="given-name"
-                      value={prenoms}
-                      onChange={(event) =>
-                        setPrenoms(filterPersonNameInput(event.target.value))
-                      }
-                      maxLength={150}
-                    />
-                  </label>
-                  <label>
-                    <span>Téléphone <small>(facultatif)</small></span>
-                    <TogoPhoneInput
-                      value={telephone}
-                      onChange={(value) =>
-                        setTelephone(formatTogoPhoneInput(value))
-                      }
-                    />
-                  </label>
+                  <p className="auth-registration-progress" aria-live="polite">
+                    Étape {registrationStep} sur 2
+                  </p>
+                  <fieldset
+                    className="auth-registration-step"
+                    data-registration-step="1"
+                    hidden={registrationStep !== 1}
+                  >
+                    <label>
+                      <span>Nom</span>
+                      <input
+                        autoComplete="family-name"
+                        value={nom}
+                        onChange={(event) =>
+                          setNom(filterPersonNameInput(event.target.value))
+                        }
+                        required
+                        maxLength={100}
+                      />
+                    </label>
+                    <label>
+                      <span>Prénoms</span>
+                      <input
+                        autoComplete="given-name"
+                        value={prenoms}
+                        onChange={(event) =>
+                          setPrenoms(filterPersonNameInput(event.target.value))
+                        }
+                        maxLength={150}
+                      />
+                    </label>
+                    <label>
+                      <span>Téléphone <small>(facultatif)</small></span>
+                      <TogoPhoneInput
+                        value={telephone}
+                        onChange={(value) =>
+                          setTelephone(formatTogoPhoneInput(value))
+                        }
+                      />
+                    </label>
+                    <label>
+                      <span>Adresse e-mail</span>
+                      <input
+                        type="email"
+                        autoComplete="email"
+                        value={email}
+                        onChange={(event) => setEmail(event.target.value)}
+                        required
+                      />
+                    </label>
+                  </fieldset>
+                  <fieldset
+                    className="auth-registration-step"
+                    data-registration-step="2"
+                    hidden={registrationStep !== 2}
+                  >
+                    <label>
+                      <span>Mot de passe</span>
+                      <PasswordInput
+                        autoComplete="new-password"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        required
+                        minLength={8}
+                        aria-describedby="auth-password-requirements"
+                      />
+                      <PasswordRequirements
+                        id="auth-password-requirements"
+                        password={password}
+                      />
+                    </label>
+                    <label>
+                      <span>Confirmer le mot de passe</span>
+                      <PasswordInput
+                        autoComplete="new-password"
+                        value={passwordConfirmation}
+                        onChange={(event) =>
+                          setPasswordConfirmation(event.target.value)
+                        }
+                        required
+                        minLength={8}
+                      />
+                    </label>
+                  </fieldset>
                 </>
               ) : null}
 
-              {!verificationPending ? (
+              {!verificationPending && mode === "login" ? (
                 <label>
                   <span>Adresse e-mail</span>
                   <input
@@ -455,49 +545,21 @@ export default function AuthPage() {
                   />
                 </label>
               ) : null}
-              {!verificationPending ? (
+              {!verificationPending && mode === "login" ? (
                 <label>
                   <span>Mot de passe</span>
                   <PasswordInput
-                    autoComplete={
-                      mode === "login" ? "current-password" : "new-password"
-                    }
+                    autoComplete="current-password"
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
                     required
-                    minLength={mode === "register" ? 8 : undefined}
-                    aria-describedby={
-                      mode === "register"
-                        ? "auth-password-requirements"
-                        : undefined
-                    }
                   />
-                  {mode === "register" ? (
-                    <PasswordRequirements
-                      id="auth-password-requirements"
-                      password={password}
-                    />
-                  ) : null}
                 </label>
               ) : null}
               {!verificationPending && mode === "login" ? (
                 <Link className="auth-password-reset" href="/mot-de-passe-oublie">
                   Mot de passe oublié ?
                 </Link>
-              ) : null}
-              {!verificationPending && mode === "register" ? (
-                <label>
-                  <span>Confirmer le mot de passe</span>
-                  <PasswordInput
-                    autoComplete="new-password"
-                    value={passwordConfirmation}
-                    onChange={(event) =>
-                      setPasswordConfirmation(event.target.value)
-                    }
-                    required
-                    minLength={8}
-                  />
-                </label>
               ) : null}
               {feedback ? (
                 <p
@@ -508,19 +570,42 @@ export default function AuthPage() {
                 </p>
               ) : null}
 
-              <button
-                className="auth-submit"
-                type="submit"
-                disabled={submitting}
-              >
-                {submitting
-                  ? "Veuillez patienter…"
-                  : verificationPending
-                    ? "Vérifier mon adresse e-mail"
-                    : mode === "login"
-                      ? "Se connecter"
-                      : "Créer mon compte"}
-              </button>
+              {mode === "register" && !verificationPending ? (
+                <div className="auth-registration-actions">
+                  {registrationStep === 2 ? (
+                    <button
+                      className="auth-registration-previous"
+                      type="button"
+                      onClick={() => setRegistrationStep(1)}
+                    >
+                      Précédent
+                    </button>
+                  ) : null}
+                  <button
+                    className="auth-submit"
+                    type="submit"
+                    disabled={submitting}
+                  >
+                    {submitting
+                      ? "Veuillez patienter…"
+                      : registrationStep === 1
+                        ? "Suivant"
+                        : "Créer mon compte"}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  className="auth-submit"
+                  type="submit"
+                  disabled={submitting}
+                >
+                  {submitting
+                    ? "Veuillez patienter…"
+                    : verificationPending
+                      ? "Vérifier mon adresse e-mail"
+                      : "Se connecter"}
+                </button>
+              )}
               {verificationPending ? (
                 <button
                   className="auth-resend-code"
@@ -538,6 +623,7 @@ export default function AuthPage() {
                   onClick={() => {
                     savePendingVerificationEmail(null);
                     setMode("register");
+                    setRegistrationStep(1);
                     setVerificationCode("");
                     setFeedback(null);
                   }}
@@ -553,6 +639,7 @@ export default function AuthPage() {
                 type="button"
                 onClick={() => {
                   setMode(mode === "login" ? "register" : "login");
+                   setRegistrationStep(1);
                   setFeedback(null);
                 }}
               >

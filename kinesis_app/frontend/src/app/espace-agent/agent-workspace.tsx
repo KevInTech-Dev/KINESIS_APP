@@ -946,8 +946,25 @@ export default function AgentWorkspace() {
       activeId={activeTab}
       items={workspaceItems}
       notificationCount={unreadCount}
+      notifications={notifications.map((notification) => ({
+        id: notification.id_notification,
+        title: notification.titre,
+        message: notification.message,
+        type: notification.type,
+        read: notification.lue,
+        createdAt: notification.date_creation,
+      }))}
+      notificationsLoading={loading}
+      notificationsSaving={saving}
+      notificationsError={error}
       onSelect={selectTab}
-      onNotificationsClick={() => selectTab("notifications")}
+      onNotificationRead={(id) => {
+        const notification = notifications.find(
+          (item) => item.id_notification === id,
+        );
+        if (notification) void markNotificationRead(notification);
+      }}
+      onMarkAllNotificationsRead={() => void markAllNotificationsRead()}
       onProfileUpdated={setProfile}
       onLogout={() => void logout()}
     >

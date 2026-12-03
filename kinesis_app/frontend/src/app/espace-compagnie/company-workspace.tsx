@@ -34,6 +34,7 @@ import ConfirmationDialog from "@/components/confirmation-dialog";
 import AppDialog from "@/components/app-dialog";
 import KinesisLoader from "@/components/kinesis-loader";
 import { useListPagination } from "@/components/list-pagination";
+import NotificationsPanel from "@/components/notifications-panel";
 import ProfileAvatar from "@/components/profile-avatar";
 import ProfileEditDialog from "@/components/profile-edit-dialog";
 import ProfileViewDialog from "@/components/profile-view-dialog";
@@ -630,8 +631,12 @@ function CompanySidebar({
     onSelect(nextTab);
     if (isMobile) setOpenMobile(false);
   };
-  const operations = TABS.filter((item) => item.group === "operations");
-  const account = TABS.filter((item) => item.group === "account");
+  const operations = TABS.filter(
+    (item) => item.group === "operations" && item.id !== "notifications",
+  );
+  const account = TABS.filter(
+    (item) => item.group === "account" && item.id !== "notifications",
+  );
 
   return (
     <Sidebar
@@ -813,6 +818,7 @@ export default function CompanyWorkspace() {
   const [stationToDelete, setStationToDelete] = useState<Station | null>(null);
   const [recordDetails, setRecordDetails] = useState<RecordDetails | null>(null);
   const [tariffDialogOpen, setTariffDialogOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [stationToDeactivate, setStationToDeactivate] = useState<Station | null>(null);
   const [editingTariff, setEditingTariff] = useState<BaggageTariff | null>(null);
   const [agentToDelete, setAgentToDelete] = useState<Agent | null>(null);
@@ -1156,6 +1162,13 @@ export default function CompanyWorkspace() {
     setError(null);
   }
 
+  const openNotifications = useCallback(() => {
+    setNotificationsOpen(true);
+    if (!loadedDeferredData.current.has("notifications")) {
+      void loadDeferredData("notifications");
+    }
+  }, [loadDeferredData]);
+
   useEffect(() => {
     const publishMobileState = () => {
       window.dispatchEvent(
@@ -1191,6 +1204,10 @@ export default function CompanyWorkspace() {
       const tabId = (event as CustomEvent<string>).detail;
       const item = TABS.find((candidate) => candidate.id === tabId);
       if (item) {
+        if (item.id === "notifications") {
+          openNotifications();
+          return;
+        }
         setTab(item.id);
         setError(null);
       }
@@ -1202,7 +1219,7 @@ export default function CompanyWorkspace() {
         handleMobileTabRequest,
       );
     };
-  }, []);
+  }, [openNotifications]);
 
   useEffect(() => {
     const openProfileView = () => setProfileDialog("view");
@@ -2052,7 +2069,9 @@ export default function CompanyWorkspace() {
                 className="company-notifications-button"
                 aria-label={`Notifications, ${unreadNotificationCount} non lue(s)`}
                 title="Notifications"
-                onClick={() => selectTab("notifications")}
+                aria-haspopup="dialog"
+                aria-expanded={notificationsOpen}
+                onClick={openNotifications}
               >
                 <Bell aria-hidden="true" />
                 {unreadNotificationCount > 0 ? (
@@ -2848,6 +2867,33 @@ export default function CompanyWorkspace() {
           </main>
         </SidebarInset>
       </SidebarProvider>
+      <NotificationsPanel
+        open={notificationsOpen}
+        notifications={notifications.map((notification) => ({
+          id: notification.id_notification,
+          title: notification.titre,
+          message: notification.message,
+          type: notification.type,
+          read: notification.lue,
+          createdAt: notification.date_creation,
+        }))}
+        loading={deferredDataLoading.notifications}
+        saving={saving}
+        error={
+          deferredDataFailed.notifications
+            ? error ?? "Impossible de charger les notifications."
+            : null
+        }
+        onClose={() => setNotificationsOpen(false)}
+        onRetry={() => void loadDeferredData("notifications")}
+        onMarkRead={(id) => {
+          const notification = notifications.find(
+            (item) => item.id_notification === id,
+          );
+          if (notification) void markNotificationRead(notification);
+        }}
+        onMarkAllRead={() => void markAllNotificationsRead()}
+      />
       {profile && profileDialog === "view" ? (
         <ProfileViewDialog
           profile={profile}

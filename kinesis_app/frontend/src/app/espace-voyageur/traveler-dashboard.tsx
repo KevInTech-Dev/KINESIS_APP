@@ -27,6 +27,7 @@ import {
   UserRoundPen,
   type LucideIcon,
 } from "lucide-react";
+import NotificationsPanel from "@/components/notifications-panel";
 import {
   useCallback,
   useEffect,
@@ -492,6 +493,7 @@ export default function TravelerDashboard() {
   const [profileDetailOpen, setProfileDetailOpen] = useState(false);
   const [detailLoading, setDetailLoading] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TravelerTab>("overview");
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -1499,7 +1501,9 @@ export default function TravelerDashboard() {
             <button
               type="button"
               className="traveler-app-topbar__notifications"
-              onClick={() => setActiveTab("notifications")}
+              onClick={() => setNotificationsOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={notificationsOpen}
               aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} non lues` : ""}`}
             >
               <Bell aria-hidden="true" />
@@ -2338,7 +2342,27 @@ export default function TravelerDashboard() {
         ) : null}
         </div>
       </main>
-
+      <NotificationsPanel
+        open={notificationsOpen}
+        notifications={(data?.notifications ?? []).map((notification) => ({
+          id: notification.id_notification,
+          title: notification.titre,
+          message: notification.message,
+          type: notification.type,
+          read: notification.lue,
+          createdAt: notification.date_creation,
+        }))}
+        loading={loading}
+        error={error}
+        onClose={() => setNotificationsOpen(false)}
+        onMarkRead={(id) => {
+          const notification = data?.notifications.find(
+            (item) => item.id_notification === id,
+          );
+          if (notification) void markNotificationRead(notification);
+        }}
+        onMarkAllRead={() => void markAllNotificationsRead()}
+      />
     </div>
   );
 }

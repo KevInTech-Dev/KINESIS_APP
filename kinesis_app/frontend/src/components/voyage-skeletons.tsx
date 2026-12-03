@@ -7,7 +7,10 @@ function VoyageCardSkeleton() {
       aria-hidden="true"
     >
       <div className="voyage-card__header">
-        <Skeleton className="voyage-card-skeleton__company" />
+        <span className="voyage-card__company">
+          <Skeleton className="voyage-card-skeleton__company-mark" />
+          <Skeleton className="voyage-card-skeleton__company" />
+        </span>
         <Skeleton className="voyage-card-skeleton__availability" />
       </div>
       <div className="voyage-card__route">
@@ -26,8 +29,12 @@ function VoyageCardSkeleton() {
         </div>
       </div>
       <div className="voyage-card__schedule">
-        <Skeleton className="voyage-card-skeleton__date" />
-        <Skeleton className="voyage-card-skeleton__time" />
+        <span>
+          <Skeleton className="voyage-card-skeleton__date" />
+        </span>
+        <span>
+          <Skeleton className="voyage-card-skeleton__time" />
+        </span>
       </div>
       <div className="voyage-card__footer">
         <div className="voyage-card__price">

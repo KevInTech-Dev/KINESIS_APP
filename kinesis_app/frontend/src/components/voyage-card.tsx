@@ -45,8 +45,12 @@ export default function VoyageCard(props: VoyageCardProps) {
     <>
       <div className="voyage-card__header">
         <span className="voyage-card__company">
-          <Bus aria-hidden="true" />
-          <span>{trip.compagnie_nom || "Compagnie partenaire"}</span>
+          <span className="voyage-card__company-mark">
+            <Bus aria-hidden="true" />
+          </span>
+          <span className="voyage-card__company-name">
+            {trip.compagnie_nom || "Compagnie partenaire"}
+          </span>
         </span>
         <span className="voyage-card__availability">{placesLabel}</span>
       </div>
