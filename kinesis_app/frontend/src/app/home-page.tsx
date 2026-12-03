@@ -691,7 +691,7 @@ export default function HomePage() {
               <div className="hero__photo hero__photo--main">
                 <Image
                   src="/images/hero-bus-interior.png"
-                  alt="Autocar de voyage moderne prêt à prendre la route"
+                  alt="Sièges lumineux à l’intérieur d’un autocar"
                   fill
                   priority
                   sizes="(max-width: 700px) 94vw, (max-width: 960px) 52vw, 600px"
@@ -699,8 +699,8 @@ export default function HomePage() {
               </div>
               <div className="hero__photo hero__photo--inset">
                 <Image
-                  src="/images/hero-bus-exterior.png"
-                  alt="Sièges lumineux à l’intérieur d’un autocar"
+                  src="/images/hero-bus-terminal.png"
+                  alt="Autocar et voyageurs dans une gare routière au Togo"
                   fill
                   sizes="(max-width: 700px) 54vw, (max-width: 960px) 30vw, 324px"
                 />
