@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
-export const PAGE_SIZE_OPTIONS = [5, 10, 15, 20] as const;
+export const PAGE_SIZE_OPTIONS = [4, 5, 10, 15, 20] as const;
 export type ListPageSize = (typeof PAGE_SIZE_OPTIONS)[number];
 
 type ListPaginationProps = {
@@ -25,7 +25,7 @@ export function ListPagination({
   loading = false,
   showPageNumbers = true,
 }: ListPaginationProps) {
-  if (totalItems <= 5) return null;
+  if (totalItems <= pageSize) return null;
 
   const pageCount = Math.max(1, Math.ceil(totalItems / pageSize));
   const currentPage = Math.max(1, Math.min(page, pageCount));

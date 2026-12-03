@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 export type AnalyticsLineChartPoint = {
   label: string;
@@ -49,6 +49,10 @@ export default function AnalyticsLineChart({
   variant = "emerald",
 }: AnalyticsLineChartProps) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const pointsSignature = points
+    .map((point) => `${point.label}:${point.value}`)
+    .join("|");
   const gradientId = `analytics-line-${useId().replace(/:/g, "")}`;
   const axisMaximum = getNiceAxisMaximum(
     Math.max(0, ...points.map((point) => point.value)),
@@ -75,6 +79,11 @@ export default function AnalyticsLineChart({
     : 0;
   const labelInterval = Math.max(1, Math.ceil(chartPoints.length / 7));
 
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (viewport) viewport.scrollLeft = viewport.scrollWidth;
+  }, [pointsSignature]);
+
   return (
     <div className={`analytics-line-chart-shell analytics-line-chart-shell--${variant}`}>
       <div className="analytics-line-chart__metrics">
@@ -89,7 +98,7 @@ export default function AnalyticsLineChart({
           </div>
         ))}
       </div>
-      <div className="analytics-line-chart__viewport">
+      <div className="analytics-line-chart__viewport" ref={viewportRef}>
         <svg
           className="analytics-line-chart"
           viewBox="0 0 820 260"

@@ -159,7 +159,7 @@ export default function PaymentSimulationPage({
   return (
     <main className="payment-simulation-page">
       <section
-        className="payment-simulation-card"
+        className={`payment-simulation-card${isConfirmed ? " payment-simulation-card--confirmed" : ""}`}
         aria-labelledby="payment-simulation-title"
       >
         <header className="payment-simulation-header">
@@ -191,7 +191,9 @@ export default function PaymentSimulationPage({
                       : "Finalisez votre paiement"}
               </h1>
               <p className="payment-simulation-description">
-                Choisissez votre opérateur et validez avec le numéro de test.
+                {isConfirmed
+                  ? "Votre paiement a été validé. Vos billets sont disponibles dans votre espace voyageur."
+                  : "Choisissez votre opérateur et validez avec le numéro de test."}
               </p>
             </div>
           </div>

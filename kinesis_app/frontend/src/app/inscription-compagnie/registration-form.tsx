@@ -248,7 +248,9 @@ export default function CompanyRegistration() {
   }
 
   return (
-    <main className="company-registration-page">
+    <main
+      className={`company-registration-page${verificationPending || verificationSubmitted ? " company-registration-page--verification" : ""}`}
+    >
       <Link className="auth-brand" href="/" aria-label="Kinesis, accueil">
         <Image src="/kinesis-mark.png" width={48} height={48} alt="" priority />
         <span>KINESIS</span>

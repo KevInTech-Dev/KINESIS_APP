@@ -212,7 +212,7 @@ function VoyagesCatalog() {
   const includeFacetsOnNextRequest = useRef(true);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<ListPageSize>(5);
+  const [pageSize, setPageSize] = useState<ListPageSize>(4);
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {

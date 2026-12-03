@@ -8862,6 +8862,28 @@ select:focus-visible {
   flex: 0 1 220px;
 }
 
+.company-registration-page--verification .company-registration-panel {
+  width: min(100%, 480px);
+  padding: 28px 30px;
+}
+
+.company-registration-page--verification .company-registration-panel .auth-heading {
+  margin: 20px 0 22px;
+}
+
+.company-registration-page--verification .company-registration-panel .auth-heading h1 {
+  font-size: 27px;
+}
+
+.company-registration-page--verification .company-registration-panel .auth-form {
+  gap: 13px;
+  margin-top: 0;
+}
+
+.company-registration-page--verification .company-registration-panel .auth-submit {
+  width: 100%;
+}
+
 .company-app {
   min-height: 100vh;
   display: flex;
@@ -10657,6 +10679,47 @@ select:focus-visible {
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+
+  .company-registration-page--verification {
+    height: auto;
+    min-height: calc(100svh - 66px);
+    overflow: auto;
+    padding: 22px 12px;
+  }
+
+  .company-registration-page--verification .auth-brand {
+    display: inline-flex;
+    margin-bottom: 10px;
+  }
+
+  .company-registration-page--verification .company-registration-panel {
+    display: block;
+    width: min(100%, 480px);
+    flex: 0 1 auto;
+    min-height: auto;
+    grid-template-rows: none;
+    padding: 19px 17px;
+    overflow: visible;
+  }
+
+  .company-registration-page--verification .company-registration-panel .auth-heading {
+    margin: 15px 0 18px;
+  }
+
+  .company-registration-page--verification .company-registration-panel .auth-heading h1 {
+    font-size: 23px;
+  }
+
+  .company-registration-page--verification .company-registration-panel .auth-heading > p:last-child {
+    display: block;
+    font-size: 12px;
+  }
+
+  .company-registration-page--verification .company-registration-panel .auth-form {
+    min-height: auto;
+    grid-template-rows: none;
+    overflow: visible;
+  }
 }
 
 .agent-loading,
@@ -12229,7 +12292,7 @@ select:focus-visible {
 }
 
 .catalog-grid {
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
 }
 
@@ -15948,6 +16011,10 @@ select:focus-visible {
   .traveler-workspace-content .traveler-ticket-card .traveler-ticket-passenger {
     font-size: 10px;
     line-height: 1.4;
+  }
+
+  .traveler-workspace-content .traveler-ticket-card .traveler-booking-actions {
+    margin-top: 10px;
   }
 
   .traveler-workspace-content .traveler-ticket-card .traveler-booking-actions {
@@ -20159,6 +20226,94 @@ select:focus-visible {
   border-color: transparent;
   background: #edf6ef;
   color: #176345;
+}
+
+.payment-simulation-card.payment-simulation-card--confirmed {
+  width: min(100%, 520px);
+  max-height: 100%;
+  grid-template-rows: auto auto;
+  gap: 20px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-header {
+  gap: 22px;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-heading {
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-icon {
+  width: 62px;
+  height: 62px;
+  border: 1px solid #d5e9d8;
+  border-radius: 20px;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-icon svg {
+  width: 28px;
+  height: 28px;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-heading .traveler-eyebrow {
+  margin-bottom: 7px;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-heading h1 {
+  font-size: 28px;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-description {
+  max-width: 360px;
+  margin: 8px auto 0;
+  font-size: 13px;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-content {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-summary {
+  max-width: none;
+  padding: 2px 16px;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-summary > div {
+  padding: 12px 0;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-summary dt,
+.payment-simulation-card--confirmed .payment-simulation-summary dd {
+  font-size: 12px;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-controls {
+  gap: 13px;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-result {
+  padding: 12px 14px;
+  border: 1px solid #d9eadd;
+  border-radius: 11px;
+  background: #f2f8f2;
+  color: #365b42;
+  font-size: 12px;
+  text-align: center;
+}
+
+.payment-simulation-card--confirmed .payment-simulation-profile-link {
+  min-height: 48px;
+  border: 0;
+  border-radius: 11px;
+  background: #eaf5ec;
+  color: #0b6749;
+  font-size: 13px;
 }
 
 @media (max-width: 760px) {
