@@ -488,7 +488,6 @@ export default function TravelerDashboard() {
   const [reservationToCancel, setReservationToCancel] =
     useState<Reservation | null>(null);
   const [reservationDetail, setReservationDetail] = useState<Reservation | null>(null);
-  const [ticketDetail, setTicketDetail] = useState<Ticket | null>(null);
   const [baggageDetail, setBaggageDetail] = useState<Baggage | null>(null);
   const [profileDetailOpen, setProfileDetailOpen] = useState(false);
   const [detailLoading, setDetailLoading] = useState<string | null>(null);
@@ -1000,11 +999,18 @@ export default function TravelerDashboard() {
       ) {
         throw new Error("Le lien de paiement reçu est invalide.");
       }
-      const paymentUrl = new URL(payment.payment_url);
-      if (paymentUrl.protocol !== "https:") {
+      const paymentUrl = new URL(payment.payment_url, window.location.origin);
+      if (
+        paymentUrl.protocol !== "https:" &&
+        paymentUrl.origin !== window.location.origin
+      ) {
         throw new Error("Le lien de paiement sécurisé reçu est invalide.");
       }
-      window.location.assign(paymentUrl.toString());
+      if (paymentUrl.origin === window.location.origin) {
+        router.push(`${paymentUrl.pathname}${paymentUrl.search}${paymentUrl.hash}`);
+      } else {
+        window.location.assign(paymentUrl.toString());
+      }
     } catch (payError) {
       console.error("Payment initialization failed", payError);
       toast.error(
@@ -1061,31 +1067,6 @@ export default function TravelerDashboard() {
     }
   }
 
-  async function showTicketDetails(ticketId: string) {
-    setDetailLoading(ticketId);
-    setError(null);
-    try {
-      const response = await fetch(
-        `/api/billets/${encodeURIComponent(ticketId)}`,
-        { cache: "no-store" },
-      );
-      if (!response.ok) throw new Error(await getErrorMessage(response));
-      const result: unknown = await response.json();
-      const details = { results: [result] };
-      if (!isTicketList(details)) {
-        throw new Error("Les détails du billet reçus sont invalides.");
-      }
-      setTicketDetail(details.results[0]);
-    } catch (detailError) {
-      console.error("Ticket detail request failed", detailError);
-      setError(
-        getUserFacingErrorMessage(detailError, "Impossible de charger ce billet."),
-      );
-    } finally {
-      setDetailLoading(null);
-    }
-  }
-
   function downloadTicket(ticket: Ticket) {
     const ticketCard = document.querySelector<HTMLElement>(
       `[data-print-ticket-card="${ticket.id_billet}"]`,
@@ -1110,72 +1091,205 @@ export default function TravelerDashboard() {
 
     const printableTicket = printWindow.document.createElement("main");
     printableTicket.className = "print-ticket";
-    const printableQrCode = printWindow.document.importNode(qrCode, true);
-    printableTicket.append(printableQrCode);
+    const header = printWindow.document.createElement("header");
+    header.className = "print-ticket__header";
+    const brand = printWindow.document.createElement("strong");
+    brand.textContent = "KINESIS";
+    const documentType = printWindow.document.createElement("span");
+    documentType.textContent = "BILLET ÉLECTRONIQUE";
+    header.append(brand, documentType);
 
-    const ticketInfo = printWindow.document.createElement("section");
-    ticketInfo.className = "print-ticket__info";
+    const body = printWindow.document.createElement("div");
+    body.className = "print-ticket__body";
+    const details = printWindow.document.createElement("section");
+    details.className = "print-ticket__details";
+    const routeLabel = printWindow.document.createElement("p");
+    routeLabel.className = "print-ticket__eyebrow";
+    routeLabel.textContent = "ITINÉRAIRE";
     const route = printWindow.document.createElement("h1");
     route.textContent = `${ticket.voyage.ville_depart_nom} → ${ticket.voyage.ville_arrivee_nom}`;
-    ticketInfo.append(route);
+    details.append(routeLabel, route);
 
     const departure = printWindow.document.createElement("p");
-    departure.textContent = `Départ : ${formatDate(ticket.voyage.date_depart, {
+    departure.className = "print-ticket__departure";
+    departure.textContent = `${formatDate(ticket.voyage.date_depart, {
+      weekday: "long",
       day: "numeric",
       month: "long",
       year: "numeric",
-    })} à ${ticket.voyage.heure_depart.slice(0, 5)}`;
-    ticketInfo.append(departure);
+    })} · ${ticket.voyage.heure_depart.slice(0, 5)}`;
+    details.append(departure);
 
-    const passenger = printWindow.document.createElement("p");
-    passenger.textContent = `${ticket.nom_passager} · Siège ${ticket.numero_siege}`;
-    ticketInfo.append(passenger);
+    const passengerDetails = printWindow.document.createElement("dl");
+    passengerDetails.className = "print-ticket__passenger";
+    const passengerLabel = printWindow.document.createElement("dt");
+    passengerLabel.textContent = "PASSAGER";
+    const passenger = printWindow.document.createElement("dd");
+    passenger.textContent = ticket.nom_passager;
+    const seatLabel = printWindow.document.createElement("dt");
+    seatLabel.textContent = "SIÈGE";
+    const seat = printWindow.document.createElement("dd");
+    seat.textContent = ticket.numero_siege;
+    passengerDetails.append(passengerLabel, passenger, seatLabel, seat);
+    details.append(passengerDetails);
 
+    const references = printWindow.document.createElement("div");
+    references.className = "print-ticket__references";
     const ticketReference = printWindow.document.createElement("p");
-    ticketReference.textContent = `Billet ${ticket.code_billet} · Réservation ${ticket.reservation_reference}`;
-    ticketInfo.append(ticketReference);
-    printableTicket.append(ticketInfo);
+    ticketReference.textContent = `Billet : ${ticket.code_billet}`;
+    const reservationReference = printWindow.document.createElement("p");
+    reservationReference.textContent = `Réservation : ${ticket.reservation_reference}`;
+    references.append(ticketReference, reservationReference);
+    details.append(references);
+
+    const qrSection = printWindow.document.createElement("aside");
+    qrSection.className = "print-ticket__qr";
+    const printableQrCode = printWindow.document.importNode(qrCode, true);
+    qrSection.append(printableQrCode);
+    const qrInstruction = printWindow.document.createElement("p");
+    qrInstruction.textContent = "Présentez ce code à l’embarquement";
+    qrSection.append(qrInstruction);
+    body.append(details, qrSection);
+
+    const footer = printWindow.document.createElement("footer");
+    footer.className = "print-ticket__footer";
+    footer.textContent =
+      "Veuillez vous présenter à la gare au moins 30 minutes avant le départ.";
+    printableTicket.append(header, body, footer);
 
     const style = printWindow.document.createElement("style");
     style.textContent = `
-      @page { size: A5 portrait; margin: 14mm; }
+      @page { size: A5 landscape; margin: 0; }
       * { box-sizing: border-box; }
       body {
         margin: 0;
-        color: #173b2b;
+        color: #243a2e;
         font-family: Arial, Helvetica, sans-serif;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
       .print-ticket {
-        width: 100%;
-        max-width: 130mm;
-        margin: 12mm auto 0;
-        padding: 0 7mm;
+        display: grid;
+        width: 210mm;
+        height: 148mm;
+        grid-template-rows: 20mm 1fr 12mm;
+        overflow: hidden;
+        background: #fff;
+      }
+      .print-ticket__header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 13mm;
+        background: #176345;
+        color: #fff;
+      }
+      .print-ticket__header strong {
+        font-size: 15pt;
+        font-weight: 900;
+        letter-spacing: 0.13em;
+      }
+      .print-ticket__header span {
+        font-size: 8pt;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+      }
+      .print-ticket__body {
+        display: grid;
+        min-height: 0;
+        grid-template-columns: 1fr 67mm;
+      }
+      .print-ticket__details {
+        align-self: center;
+        padding: 8mm 13mm;
+      }
+      .print-ticket__eyebrow {
+        margin: 0 0 2mm;
+        color: #438565;
+        font-size: 7pt;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+      }
+      .print-ticket__details h1 {
+        margin: 0;
+        color: #173b2b;
+        font-size: 21pt;
+        font-weight: 800;
+        letter-spacing: -0.035em;
+        line-height: 1.2;
+      }
+      .print-ticket__departure {
+        margin: 3mm 0 6mm;
+        color: #55665a;
+        font-size: 10pt;
+        font-weight: 700;
+        text-transform: capitalize;
+      }
+      .print-ticket__passenger {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 2mm 10mm;
+        margin: 0;
+        padding: 4mm 0;
+        border-top: 1px solid #dfe8df;
+        border-bottom: 1px solid #dfe8df;
+      }
+      .print-ticket__passenger dt {
+        color: #77857a;
+        font-size: 7pt;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+      }
+      .print-ticket__passenger dd {
+        overflow-wrap: anywhere;
+        margin: 0;
+        color: #20382c;
+        font-size: 10pt;
+        font-weight: 800;
+      }
+      .print-ticket__references {
+        margin-top: 5mm;
+      }
+      .print-ticket__references p {
+        margin: 1.5mm 0;
+        color: #718076;
+        font-size: 7.5pt;
+      }
+      .print-ticket__qr {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4mm;
+        margin: 7mm 8mm 7mm 0;
+        border-left: 1px solid #dfe8df;
+        background: #f3f8f3;
         text-align: center;
       }
-      .print-ticket > svg {
+      .print-ticket__qr svg {
         display: block;
         width: 48mm;
         height: 48mm;
-        margin: 0 auto 10mm;
+        padding: 2mm;
+        border: 1.2mm solid #176345;
+        background: #fff;
+        shape-rendering: crispEdges;
       }
-      .print-ticket__info {
-        width: 100%;
-        margin: 0 auto;
-      }
-      .print-ticket h1 {
-        margin: 0 0 8mm;
-        font-size: 17pt;
-        line-height: 1.3;
-      }
-      .print-ticket__info p {
+      .print-ticket__qr p {
+        max-width: 48mm;
         margin: 0;
-        padding: 4mm 0;
-        border-top: 1px solid #e3ebe2;
-        color: #405348;
-        font-size: 11pt;
-        line-height: 1.5;
+        color: #365342;
+        font-size: 8pt;
+        font-weight: 700;
+        line-height: 1.4;
+      }
+      .print-ticket__footer {
+        display: flex;
+        align-items: center;
+        padding: 0 13mm;
+        border-top: 1px solid #e4ebe4;
+        color: #718076;
+        font-size: 7pt;
       }
       @media print { body { break-inside: avoid; } }
     `;
@@ -1959,16 +2073,10 @@ export default function TravelerDashboard() {
                         </span>
                         <button
                           type="button"
-                          onClick={() =>
-                            ticketDetail?.id_billet === ticket.id_billet
-                              ? setTicketDetail(null)
-                              : void showTicketDetails(ticket.id_billet)
-                          }
-                          disabled={detailLoading === ticket.id_billet}
+                          onClick={() => downloadTicket(ticket)}
                         >
-                          {detailLoading === ticket.id_billet
-                            ? "Chargement…"
-                            : "Détails du billet"}
+                          <Download aria-hidden="true" size={14} />
+                          Télécharger
                         </button>
                       </div>
                     </div>
@@ -2226,86 +2334,6 @@ export default function TravelerDashboard() {
                 </span>
               ) : null}
             </div>
-          </AppDialog>
-        ) : null}
-        {ticketDetail ? (
-          <AppDialog
-            open
-            title="Détails du billet"
-            className="traveler-details-dialog"
-            onClose={() => setTicketDetail(null)}
-          >
-            <article
-              className="traveler-ticket-modal"
-              data-print-ticket-card={ticketDetail.id_billet}
-            >
-              <QRCodeSVG
-                className="traveler-ticket-qr"
-                value={ticketDetail.code_qr}
-                size={180}
-                level="M"
-                includeMargin
-                title={`Billet de ${ticketDetail.nom_passager}`}
-              />
-              <div className="traveler-detail-panel">
-                <strong>
-                  {ticketDetail.voyage.ville_depart_nom} →{" "}
-                  {ticketDetail.voyage.ville_arrivee_nom}
-                </strong>
-                <span>
-                  Passager : {ticketDetail.nom_passager} · Siège{" "}
-                  {ticketDetail.numero_siege}
-                </span>
-                <span>
-                  Départ le{" "}
-                  {formatDate(ticketDetail.voyage.date_depart, {
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                  })}{" "}
-                  à {ticketDetail.voyage.heure_depart.slice(0, 5)}
-                </span>
-                <span>Code du billet : {ticketDetail.code_billet}</span>
-                <span>Réservation : {ticketDetail.reservation_reference}</span>
-                <span>
-                  Statut :{" "}
-                  {ticketDetail.statut === "EMBARQUE" ? "Embarqué" : "Valide"}
-                </span>
-                {ticketDetail.date_creation ? (
-                  <span>
-                    Émis le{" "}
-                    {formatDate(ticketDetail.date_creation, {
-                      day: "numeric",
-                      month: "long",
-                      year: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </span>
-                ) : null}
-                {ticketDetail.date_embarquement ? (
-                  <span>
-                    Embarquement confirmé le{" "}
-                    {formatDate(ticketDetail.date_embarquement, {
-                      day: "numeric",
-                      month: "long",
-                      year: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </span>
-                ) : null}
-              </div>
-              <button
-                className="traveler-ticket-download"
-                type="button"
-                title="Choisissez « Enregistrer au format PDF » dans la fenêtre d’impression."
-                onClick={() => downloadTicket(ticketDetail)}
-              >
-                <Download aria-hidden="true" size={15} />
-                Télécharger le billet
-              </button>
-            </article>
           </AppDialog>
         ) : null}
         </div>

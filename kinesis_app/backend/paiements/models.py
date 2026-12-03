@@ -23,6 +23,7 @@ class Paiement(models.Model):
     class Fournisseur(models.TextChoices):
         FEDAPAY = "FEDAPAY", "FedaPay"
         CINETPAY = "CINETPAY", "CinetPay"
+        SIMULATION = "SIMULATION", "Simulation locale"
 
     class Statut(models.TextChoices):
         EN_ATTENTE = "EN_ATTENTE", "En attente"

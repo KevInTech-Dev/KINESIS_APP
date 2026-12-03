@@ -30,7 +30,38 @@ export async function POST(
     {},
     auth.session.access,
   );
-  const response = NextResponse.json(result.data, { status: result.status });
+  let responseData = result.data;
+  if (
+    result.status === 201 &&
+    typeof responseData === "object" &&
+    responseData !== null &&
+    "fournisseur" in responseData &&
+    responseData.fournisseur === "SIMULATION" &&
+    "id_paiement" in responseData &&
+    typeof responseData.id_paiement === "string"
+  ) {
+    const checkoutParams = new URLSearchParams();
+    if (
+      "reference_interne" in responseData &&
+      typeof responseData.reference_interne === "string"
+    ) {
+      checkoutParams.set("reference", responseData.reference_interne);
+    }
+    if (
+      "montant" in responseData &&
+      (typeof responseData.montant === "string" ||
+        typeof responseData.montant === "number")
+    ) {
+      checkoutParams.set("montant", String(responseData.montant));
+    }
+    responseData = {
+      ...responseData,
+      payment_url:
+        `/paiement/simulation/${encodeURIComponent(responseData.id_paiement)}` +
+        `?${checkoutParams.toString()}`,
+    };
+  }
+  const response = NextResponse.json(responseData, { status: result.status });
   if (auth.session.rotated) {
     setAuthCookies(response, auth.session.access, auth.session.refresh);
   }

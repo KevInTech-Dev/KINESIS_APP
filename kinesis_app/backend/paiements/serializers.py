@@ -11,6 +11,7 @@ class PaiementSerializer(serializers.ModelSerializer):
         fields = (
             "id_paiement",
             "reference_interne",
+            "fournisseur",
             "montant",
             "statut",
             "date_creation",
@@ -54,11 +55,21 @@ class PaiementListSerializer(PaiementSerializer):
 class PaiementCheckoutSerializer(serializers.Serializer):
     id_paiement = serializers.UUIDField()
     reference_interne = serializers.CharField()
+    fournisseur = serializers.ChoiceField(choices=Paiement.Fournisseur.choices)
     montant = serializers.DecimalField(max_digits=12, decimal_places=0)
     statut = serializers.ChoiceField(choices=Paiement.Statut.choices)
     date_creation = serializers.DateTimeField()
     date_confirmation = serializers.DateTimeField(allow_null=True)
     payment_url = serializers.URLField()
+
+
+class PaiementSimulationRequestSerializer(serializers.Serializer):
+    resultat = serializers.ChoiceField(choices=("confirmer", "refuser", "annuler"))
+    operateur = serializers.ChoiceField(
+        choices=(("MOOV", "Moov Money"), ("YAS", "Yas")),
+        required=False,
+    )
+    numero_test = serializers.CharField(max_length=32, required=False)
 
 
 class BilletCompagnieSerializer(serializers.ModelSerializer):

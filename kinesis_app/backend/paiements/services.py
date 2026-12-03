@@ -1,5 +1,6 @@
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Count
 from django.utils import timezone
@@ -18,8 +19,24 @@ from .fedapay import create_payment_link, create_transaction
 from .models import BilletElectronique, Paiement
 
 
+def _configured_payment_provider():
+    provider = settings.PAYMENT_PROVIDER
+    if provider == Paiement.Fournisseur.SIMULATION:
+        if not settings.DEBUG or not settings.PAYMENT_SIMULATION_ENABLED:
+            raise ValidationError(
+                {"paiement": "La simulation de paiement n’est pas activée."}
+            )
+        return provider
+    if provider == Paiement.Fournisseur.FEDAPAY:
+        return provider
+    raise ValidationError(
+        {"paiement": "Le fournisseur de paiement configuré n’est pas disponible."}
+    )
+
+
 def start_payment_attempt(*, reservation_id, voyageur, now=None):
     now = now or timezone.now()
+    provider = _configured_payment_provider()
     expire_overdue_reservations(voyageur=voyageur, now=now)
     with transaction.atomic():
         reservation = (
@@ -39,7 +56,7 @@ def start_payment_attempt(*, reservation_id, voyageur, now=None):
         if reservation.montant_total <= 0:
             raise ValidationError(
                 {
-                    "reservation": "Le montant doit être positif pour un paiement FedaPay."
+                    "reservation": "Le montant doit être positif pour un paiement."
                 }
             )
 
@@ -55,7 +72,7 @@ def start_payment_attempt(*, reservation_id, voyageur, now=None):
 
         return Paiement.objects.create(
             reservation=reservation,
-            fournisseur=Paiement.Fournisseur.FEDAPAY,
+            fournisseur=provider,
             montant=reservation.montant_total,
         )
 
@@ -77,7 +94,30 @@ def create_fedapay_checkout(*, paiement_id):
     return payment, create_payment_link(transaction_id)
 
 
-def _sanitize_fedapay_response(provider_transaction):
+def create_simulation_checkout(*, paiement_id):
+    if (
+        not settings.DEBUG
+        or not settings.PAYMENT_SIMULATION_ENABLED
+        or settings.PAYMENT_PROVIDER != Paiement.Fournisseur.SIMULATION
+    ):
+        raise ValidationError(
+            {"paiement": "La simulation de paiement n’est pas activée."}
+        )
+    payment = Paiement.objects.select_related("reservation").get(pk=paiement_id)
+    if payment.fournisseur != Paiement.Fournisseur.SIMULATION:
+        raise ValidationError(
+            {"paiement": "Ce paiement n’utilise pas le mode simulation."}
+        )
+    if payment.statut != Paiement.Statut.EN_ATTENTE:
+        raise ValidationError({"paiement": "Ce paiement n’est plus en attente."})
+    payment_url = (
+        f"{settings.FRONTEND_BASE_URL.rstrip('/')}"
+        f"/paiement/simulation/{payment.pk}"
+    )
+    return payment, payment_url
+
+
+def _sanitize_payment_response(provider_transaction):
     allowed_fields = (
         "id",
         "reference",
@@ -87,6 +127,8 @@ def _sanitize_fedapay_response(provider_transaction):
         "approved_at",
         "canceled_at",
         "declined_at",
+        "operateur",
+        "numero_test",
     )
     return {
         key: provider_transaction[key]
@@ -124,7 +166,7 @@ def _reconcile_mismatched_fedapay_payment(*, payment, provider_transaction):
 
         payment.statut = Paiement.Statut.A_RECONCILIER
         payment.cle_evenement_fournisseur = event_id
-        payment.reponse_fournisseur = _sanitize_fedapay_response(provider_transaction)
+        payment.reponse_fournisseur = _sanitize_payment_response(provider_transaction)
         payment.date_confirmation = confirmation_time
         payment.save(
             update_fields=(
@@ -156,27 +198,38 @@ def _reconcile_mismatched_fedapay_payment(*, payment, provider_transaction):
     return payment
 
 
-def apply_verified_fedapay_event(
+def apply_verified_payment_event(
     *,
     paiement_id,
-    reference_fedapay,
+    provider_reference,
+    provider_reference_field,
+    provider_name,
     event_id,
     montant,
     response_data,
     confirmed_at=None,
+    voyageur=None,
 ):
-    """Apply provider data only after its signature and transaction are verified."""
-    if not reference_fedapay or not event_id:
+    """Apply a verified provider result and issue tickets once when valid."""
+    if not provider_reference or not event_id:
         raise ValidationError("La référence et l’identifiant d’événement sont requis.")
+    if provider_reference_field not in {"reference_fedapay", "reference_interne"}:
+        raise ValidationError({"paiement": "La référence du paiement est invalide."})
 
     with transaction.atomic():
         reservation = Reservation.objects.select_for_update().get(
             paiements__pk=paiement_id,
         )
         payment = Paiement.objects.select_for_update().get(pk=paiement_id)
-        if payment.reference_fedapay != reference_fedapay:
+        if voyageur is not None and reservation.voyageur_id != voyageur.pk:
+            raise ValidationError({"paiement": "Paiement introuvable."})
+        if getattr(payment, provider_reference_field) != provider_reference:
             raise ValidationError(
-                {"reference_fedapay": "La référence FedaPay ne correspond pas."}
+                {
+                    provider_reference_field: (
+                        f"La référence {provider_name} ne correspond pas."
+                    ),
+                }
             )
 
         duplicate_event = Paiement.objects.filter(
@@ -192,7 +245,7 @@ def apply_verified_fedapay_event(
 
         if payment.statut == Paiement.Statut.CONFIRME:
             if (
-                payment.reference_fedapay == reference_fedapay
+                getattr(payment, provider_reference_field) == provider_reference
                 and payment.montant == montant
             ):
                 return payment
@@ -228,7 +281,7 @@ def apply_verified_fedapay_event(
 
             payment.statut = Paiement.Statut.A_RECONCILIER
             payment.cle_evenement_fournisseur = event_id
-            payment.reponse_fournisseur = _sanitize_fedapay_response(response_data)
+            payment.reponse_fournisseur = _sanitize_payment_response(response_data)
             payment.date_confirmation = confirmation_time
             payment.save(
                 update_fields=(
@@ -243,7 +296,7 @@ def apply_verified_fedapay_event(
                 type=Notification.Type.PAIEMENT,
                 titre="Paiement à réconcilier",
                 message=(
-                    f"FedaPay a confirmé le paiement de la réservation "
+                    f"{provider_name} a confirmé le paiement de la réservation "
                     f"{reservation.reference}, mais celle-ci n’est plus valide. "
                     "Aucun billet n’a été émis. Le paiement doit être vérifié "
                     "manuellement."
@@ -261,7 +314,188 @@ def apply_verified_fedapay_event(
             return payment
 
         payment.cle_evenement_fournisseur = event_id
-        payment.reponse_fournisseur = _sanitize_fedapay_response(response_data)
+        payment.reponse_fournisseur = _sanitize_payment_response(response_data)
+        payment.date_confirmation = confirmation_time
+        payment.statut = Paiement.Statut.CONFIRME
+        payment.save(
+            update_fields=(
+                "cle_evenement_fournisseur",
+                "reponse_fournisseur",
+                "date_confirmation",
+                "statut",
+            )
+        )
+        reservation.statut = Reservation.Statut.PAYEE
+        reservation.save(update_fields=("statut",))
+
+        for place in PlaceReservee.objects.filter(
+            reservation=reservation,
+            liberee=False,
+        ):
+            BilletElectronique.objects.get_or_create(place=place)
+
+        Notification.objects.create(
+            utilisateur=reservation.voyageur,
+            type=Notification.Type.PAIEMENT,
+            titre="Paiement confirmé",
+            message=(
+                f"Votre réservation {reservation.reference} est confirmée. "
+                "Vos billets sont disponibles."
+            ),
+        )
+        notify_company_and_agents(
+            company=reservation.voyage.compagnie,
+            type=Notification.Type.RESERVATION,
+            titre="Nouvelle réservation payée",
+            message=(
+                f"La réservation {reservation.reference} est confirmée pour le "
+                f"voyage {reservation.voyage.ville_depart} - "
+                f"{reservation.voyage.ville_arrivee}."
+            ),
+            any_agent_permissions=(PermissionAgent.Code.GERER_BAGAGES,),
+        )
+        return payment
+
+
+def apply_verified_fedapay_event(
+    *,
+    paiement_id,
+    reference_fedapay,
+    event_id,
+    montant,
+    response_data,
+    confirmed_at=None,
+):
+    return apply_verified_payment_event(
+        paiement_id=paiement_id,
+        provider_reference=reference_fedapay,
+        provider_reference_field="reference_fedapay",
+        provider_name="FedaPay",
+        event_id=event_id,
+        montant=montant,
+        response_data=response_data,
+        confirmed_at=confirmed_at,
+    )
+
+
+def simulate_payment_result(
+    *,
+    paiement_id,
+    voyageur,
+    resultat,
+    operateur=None,
+    numero_test=None,
+):
+    if (
+        not settings.DEBUG
+        or not settings.PAYMENT_SIMULATION_ENABLED
+        or settings.PAYMENT_PROVIDER != Paiement.Fournisseur.SIMULATION
+    ):
+        raise ValidationError(
+            {"paiement": "La simulation de paiement n’est pas activée."}
+        )
+
+    outcome_details = {
+        "confirmer": (Paiement.Statut.CONFIRME, "approved"),
+        "refuser": (Paiement.Statut.REJETE, "declined"),
+        "annuler": (Paiement.Statut.ECHEC, "canceled"),
+    }
+    if resultat not in outcome_details:
+        raise ValidationError(
+            {"resultat": "Choisissez confirmer, refuser ou annuler."}
+        )
+    if operateur is not None or numero_test is not None:
+        expected_test_numbers = {"MOOV": "96 00 00 00", "YAS": "90 00 00 00"}
+        if (
+            operateur not in expected_test_numbers
+            or numero_test != expected_test_numbers[operateur]
+        ):
+            raise ValidationError(
+                {"numero_test": "Le numéro de test ne correspond pas à l’opérateur."}
+            )
+
+    payment = (
+        Paiement.objects.select_related("reservation")
+        .filter(
+            pk=paiement_id,
+            reservation__voyageur=voyageur,
+            fournisseur=Paiement.Fournisseur.SIMULATION,
+        )
+        .first()
+    )
+    if payment is None:
+        raise ValidationError({"paiement": "Paiement introuvable."})
+
+    expected_status, provider_status = outcome_details[resultat]
+    event_id = f"SIMULATION:{resultat}:{payment.reference_interne}"
+    now = timezone.now()
+    response_data = {
+        "id": payment.reference_interne,
+        "reference": payment.reference_interne,
+        "status": provider_status,
+        "amount": str(payment.montant),
+        "approved_at": now.isoformat() if resultat == "confirmer" else None,
+        "operateur": operateur,
+        "numero_test": numero_test,
+    }
+
+    if resultat == "confirmer":
+        return apply_verified_payment_event(
+            paiement_id=payment.pk,
+            provider_reference=payment.reference_interne,
+            provider_reference_field="reference_interne",
+            provider_name="Simulation",
+            event_id=event_id,
+            montant=payment.montant,
+            response_data=response_data,
+            confirmed_at=now,
+            voyageur=voyageur,
+        )
+
+    with transaction.atomic():
+        reservation = Reservation.objects.select_for_update().get(
+            paiements__pk=payment.pk,
+        )
+        payment = Paiement.objects.select_for_update().get(pk=payment.pk)
+        if reservation.voyageur_id != voyageur.pk:
+            raise ValidationError({"paiement": "Paiement introuvable."})
+        if payment.fournisseur != Paiement.Fournisseur.SIMULATION:
+            raise ValidationError(
+                {"paiement": "Ce paiement n’utilise pas le mode simulation."}
+            )
+        if payment.statut != Paiement.Statut.EN_ATTENTE:
+            if (
+                payment.statut == expected_status
+                and payment.cle_evenement_fournisseur == event_id
+            ):
+                return payment
+            raise ValidationError({"paiement": "Ce paiement a déjà été traité."})
+
+        payment.statut = expected_status
+        payment.cle_evenement_fournisseur = event_id
+        payment.reponse_fournisseur = response_data
+        payment.save(
+            update_fields=(
+                "statut",
+                "cle_evenement_fournisseur",
+                "reponse_fournisseur",
+            )
+        )
+        Notification.objects.create(
+            utilisateur=reservation.voyageur,
+            type=Notification.Type.PAIEMENT,
+            titre="Paiement simulé non confirmé",
+            message=(
+                f"La simulation du paiement de la réservation "
+                f"{reservation.reference} a été "
+                f"{'refusée' if resultat == 'refuser' else 'annulée'}. "
+                "Aucun billet n’a été émis."
+            ),
+        )
+        return payment
+
+        payment.cle_evenement_fournisseur = event_id
+        payment.reponse_fournisseur = _sanitize_payment_response(response_data)
         payment.date_confirmation = confirmation_time
         payment.statut = Paiement.Statut.CONFIRME
         payment.save(
@@ -354,7 +588,7 @@ def sync_fedapay_transaction(*, payment, provider_transaction):
             Paiement.Statut.REJETE if status == "declined" else Paiement.Statut.ECHEC
         )
         payment.cle_evenement_fournisseur = event_id
-        payment.reponse_fournisseur = _sanitize_fedapay_response(provider_transaction)
+        payment.reponse_fournisseur = _sanitize_payment_response(provider_transaction)
         payment.save(
             update_fields=(
                 "statut",

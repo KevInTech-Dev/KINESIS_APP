@@ -44,6 +44,7 @@ from .services import (
 User = get_user_model()
 
 
+@override_settings(PAYMENT_PROVIDER="FEDAPAY")
 class PaiementServiceTests(TestCase):
     password = "Qx7!mR4#vN8p"
 
@@ -267,6 +268,7 @@ class PaiementServiceTests(TestCase):
         )
 
 
+@override_settings(PAYMENT_PROVIDER="FEDAPAY")
 class PaiementApiTests(APITestCase):
     password = "Qx7!mR4#vN8p"
 
@@ -332,6 +334,195 @@ class PaiementApiTests(APITestCase):
             "https://checkout.fedapay.com/example",
         )
         create_link.assert_called_once_with("98765")
+
+    @override_settings(
+        DEBUG=True,
+        PAYMENT_PROVIDER="SIMULATION",
+        PAYMENT_SIMULATION_ENABLED=True,
+    )
+    def test_simulation_initiation_returns_local_checkout_without_calling_fedapay(self):
+        response = self.client.post(
+            reverse(
+                "payment-attempt",
+                kwargs={"reservation_id": self.reservation.pk},
+            )
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        payment = Paiement.objects.get(pk=response.data["id_paiement"])
+        self.assertEqual(payment.fournisseur, Paiement.Fournisseur.SIMULATION)
+        self.assertIsNone(payment.reference_fedapay)
+        self.assertEqual(
+            response.data["payment_url"],
+            f"http://localhost:3000/paiement/simulation/{payment.pk}",
+        )
+
+    @override_settings(
+        DEBUG=True,
+        PAYMENT_PROVIDER="SIMULATION",
+        PAYMENT_SIMULATION_ENABLED=True,
+    )
+    def test_simulated_success_confirms_payment_and_issues_tickets_once(self):
+        initiated = self.client.post(
+            reverse(
+                "payment-attempt",
+                kwargs={"reservation_id": self.reservation.pk},
+            )
+        )
+        simulation_url = reverse(
+            "payment-simulation",
+            kwargs={"pk": initiated.data["id_paiement"]},
+        )
+
+        first = self.client.post(
+            simulation_url,
+            {
+                "resultat": "confirmer",
+                "operateur": "MOOV",
+                "numero_test": "96 00 00 00",
+            },
+        )
+        duplicate = self.client.post(
+            simulation_url,
+            {
+                "resultat": "confirmer",
+                "operateur": "MOOV",
+                "numero_test": "96 00 00 00",
+            },
+        )
+
+        self.assertEqual(first.status_code, status.HTTP_200_OK)
+        self.assertEqual(first.data["statut"], Paiement.Statut.CONFIRME)
+        self.assertEqual(duplicate.status_code, status.HTTP_200_OK)
+        self.assertEqual(duplicate.data["statut"], Paiement.Statut.CONFIRME)
+        self.reservation.refresh_from_db()
+        self.assertEqual(self.reservation.statut, Reservation.Statut.PAYEE)
+        self.assertEqual(BilletElectronique.objects.count(), 1)
+        payment = Paiement.objects.get(pk=initiated.data["id_paiement"])
+        self.assertEqual(payment.reponse_fournisseur["operateur"], "MOOV")
+        self.assertEqual(payment.reponse_fournisseur["numero_test"], "96 00 00 00")
+
+    @override_settings(
+        DEBUG=True,
+        PAYMENT_PROVIDER="SIMULATION",
+        PAYMENT_SIMULATION_ENABLED=True,
+    )
+    def test_simulation_rejects_operator_test_number_mismatch(self):
+        initiated = self.client.post(
+            reverse(
+                "payment-attempt",
+                kwargs={"reservation_id": self.reservation.pk},
+            )
+        )
+
+        response = self.client.post(
+            reverse(
+                "payment-simulation",
+                kwargs={"pk": initiated.data["id_paiement"]},
+            ),
+            {
+                "resultat": "confirmer",
+                "operateur": "YAS",
+                "numero_test": "96 00 00 00",
+            },
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(BilletElectronique.objects.count(), 0)
+        accepted = self.client.post(
+            reverse(
+                "payment-simulation",
+                kwargs={"pk": initiated.data["id_paiement"]},
+            ),
+            {
+                "resultat": "confirmer",
+                "operateur": "YAS",
+                "numero_test": "90 00 00 00",
+            },
+        )
+        self.assertEqual(accepted.status_code, status.HTTP_200_OK)
+        self.assertEqual(accepted.data["statut"], Paiement.Statut.CONFIRME)
+        self.assertEqual(BilletElectronique.objects.count(), 1)
+
+    @override_settings(
+        DEBUG=True,
+        PAYMENT_PROVIDER="SIMULATION",
+        PAYMENT_SIMULATION_ENABLED=True,
+    )
+    def test_simulated_refusal_and_cancellation_do_not_issue_tickets(self):
+        for outcome, expected_status in (
+            ("refuser", Paiement.Statut.REJETE),
+            ("annuler", Paiement.Statut.ECHEC),
+        ):
+            with self.subTest(outcome=outcome):
+                initiated = self.client.post(
+                    reverse(
+                        "payment-attempt",
+                        kwargs={"reservation_id": self.reservation.pk},
+                    )
+                )
+                response = self.client.post(
+                    reverse(
+                        "payment-simulation",
+                        kwargs={"pk": initiated.data["id_paiement"]},
+                    ),
+                    {"resultat": outcome},
+                )
+
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual(response.data["statut"], expected_status)
+                self.assertEqual(BilletElectronique.objects.count(), 0)
+
+    @override_settings(
+        DEBUG=False,
+        PAYMENT_PROVIDER="SIMULATION",
+        PAYMENT_SIMULATION_ENABLED=True,
+    )
+    def test_simulation_endpoint_is_disabled_outside_debug(self):
+        payment = Paiement.objects.create(
+            reservation=self.reservation,
+            fournisseur=Paiement.Fournisseur.SIMULATION,
+            montant=self.reservation.montant_total,
+        )
+
+        response = self.client.post(
+            reverse("payment-simulation", kwargs={"pk": payment.pk}),
+            {"resultat": "confirmer"},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        payment.refresh_from_db()
+        self.assertEqual(payment.statut, Paiement.Statut.EN_ATTENTE)
+        self.assertEqual(BilletElectronique.objects.count(), 0)
+
+    @override_settings(
+        DEBUG=True,
+        PAYMENT_PROVIDER="SIMULATION",
+        PAYMENT_SIMULATION_ENABLED=True,
+    )
+    def test_other_traveler_cannot_simulate_payment(self):
+        payment = Paiement.objects.create(
+            reservation=self.reservation,
+            fournisseur=Paiement.Fournisseur.SIMULATION,
+            montant=self.reservation.montant_total,
+        )
+        other_traveler = User.objects.create_user(
+            email="autre-simulateur@example.com",
+            password=self.password,
+            nom="Autre",
+            role=User.Role.VOYAGEUR,
+        )
+        self.client.force_authenticate(user=other_traveler)
+
+        response = self.client.post(
+            reverse("payment-simulation", kwargs={"pk": payment.pk}),
+            {"resultat": "confirmer"},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        payment.refresh_from_db()
+        self.assertEqual(payment.statut, Paiement.Statut.EN_ATTENTE)
+        self.assertEqual(BilletElectronique.objects.count(), 0)
 
     def test_repeated_initiation_reuses_same_provider_transaction(self):
         with (

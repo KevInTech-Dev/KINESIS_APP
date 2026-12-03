@@ -5,6 +5,7 @@ from .views import (
     PaiementAttemptView,
     PaiementDetailView,
     PaiementListView,
+    PaiementSimulationView,
 )
 
 urlpatterns = [
@@ -14,6 +15,7 @@ urlpatterns = [
         PaiementAttemptView.as_view(),
         name="payment-attempt",
     ),
+    path("<uuid:pk>/simulation/", PaiementSimulationView.as_view(), name="payment-simulation"),
     path("<uuid:pk>/", PaiementDetailView.as_view(), name="payment-detail"),
     path("fedapay/webhook/", FedaPayWebhookView.as_view(), name="fedapay-webhook"),
 ]

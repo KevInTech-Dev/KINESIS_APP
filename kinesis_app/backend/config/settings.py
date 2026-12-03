@@ -2,6 +2,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -241,6 +242,17 @@ FEDAPAY_WEBHOOK_SECRET = env("FEDAPAY_WEBHOOK_SECRET", default="")
 FEDAPAY_CALLBACK_URL = env("FEDAPAY_CALLBACK_URL", default="").strip()
 if not FEDAPAY_CALLBACK_URL and DEBUG:
     FEDAPAY_CALLBACK_URL = f"{FRONTEND_BASE_URL.rstrip('/')}/paiement/retour"
+PAYMENT_PROVIDER = env("PAYMENT_PROVIDER", default="FEDAPAY").strip().upper()
+PAYMENT_SIMULATION_ENABLED = env.bool("PAYMENT_SIMULATION_ENABLED", default=False)
+if PAYMENT_PROVIDER not in {"FEDAPAY", "SIMULATION"}:
+    raise ImproperlyConfigured("PAYMENT_PROVIDER doit être FEDAPAY ou SIMULATION.")
+if PAYMENT_PROVIDER == "SIMULATION" and (
+    not DEBUG or not PAYMENT_SIMULATION_ENABLED
+):
+    raise ImproperlyConfigured(
+        "Le fournisseur de simulation exige DEBUG=True et "
+        "PAYMENT_SIMULATION_ENABLED=True."
+    )
 EMAIL_HOST = env("EMAIL_HOST", default="")
 EMAIL_PORT = env.int("EMAIL_PORT", default=587)
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)

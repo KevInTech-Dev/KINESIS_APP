@@ -436,12 +436,19 @@ export default function BookingPage({
           "Réservation créée, mais le lien de paiement n’est pas disponible. Réessayez depuis votre profil.",
         );
       }
-      const paymentUrl = new URL(paymentData.payment_url);
-      if (paymentUrl.protocol !== "https:") {
+      const paymentUrl = new URL(paymentData.payment_url, window.location.origin);
+      if (
+        paymentUrl.protocol !== "https:" &&
+        paymentUrl.origin !== window.location.origin
+      ) {
         throw new Error("Le lien de paiement sécurisé reçu est invalide.");
       }
       window.sessionStorage.removeItem(reservationDraftKey(voyageId));
-      window.location.assign(paymentUrl.toString());
+      if (paymentUrl.origin === window.location.origin) {
+        router.push(`${paymentUrl.pathname}${paymentUrl.search}${paymentUrl.hash}`);
+      } else {
+        window.location.assign(paymentUrl.toString());
+      }
     } catch (submitError: unknown) {
       console.error("Traveler reservation payment failed", submitError);
       const message = getUserFacingErrorMessage(
@@ -844,7 +851,7 @@ export default function BookingPage({
               </button>
               <p className="booking-note">
                 Vos sièges seront bloqués pendant 10 minutes. Le paiement est
-                traité de manière sécurisée par FedaPay.
+                traité de manière sécurisée par le fournisseur configuré.
               </p>
               {createdReservation ? (
                 <Link
@@ -920,7 +927,7 @@ export default function BookingPage({
                 {submitting
                   ? "Préparation du paiement…"
                   : createdReservation
-                    ? "Réessayer FedaPay →"
+                    ? "Réessayer le paiement →"
                     : "Réserver et payer →"}
               </button>
             )}

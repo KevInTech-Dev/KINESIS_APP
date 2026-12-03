@@ -1,9 +1,11 @@
 import json
 
+from django.conf import settings
 from django.db.models import Prefetch
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -30,14 +32,17 @@ from .serializers import (
     BilletScanSerializer,
     PaiementCheckoutSerializer,
     PaiementListSerializer,
+    PaiementSimulationRequestSerializer,
     PaiementSerializer,
     VoyageDepartSerializer,
 )
 from .services import (
     create_fedapay_checkout,
+    create_simulation_checkout,
     refresh_fedapay_payment,
     register_voyage_departure,
     scan_ticket,
+    simulate_payment_result,
     start_payment_attempt,
     sync_fedapay_transaction,
     validate_ticket_boarding,
@@ -82,7 +87,7 @@ class PaiementAttemptView(APIView):
         description=(
             "Crée ou reprend une tentative de paiement pour une réservation du "
             "voyageur connecté. La réponse inclut payment_url pour rediriger le "
-            "voyageur vers la page sécurisée FedaPay."
+            "voyageur vers le fournisseur de paiement configuré."
         ),
     )
     def post(self, request, reservation_id):
@@ -90,7 +95,14 @@ class PaiementAttemptView(APIView):
             reservation_id=reservation_id,
             voyageur=request.user,
         )
-        payment, payment_url = create_fedapay_checkout(paiement_id=payment.pk)
+        if payment.fournisseur == Paiement.Fournisseur.SIMULATION:
+            payment, payment_url = create_simulation_checkout(paiement_id=payment.pk)
+        elif payment.fournisseur == Paiement.Fournisseur.FEDAPAY:
+            payment, payment_url = create_fedapay_checkout(paiement_id=payment.pk)
+        else:
+            raise PermissionDenied(
+                "Le fournisseur de paiement configuré n’est pas disponible."
+            )
         data = PaiementCheckoutSerializer(
             {
                 **PaiementSerializer(payment).data,
@@ -98,6 +110,37 @@ class PaiementAttemptView(APIView):
             }
         ).data
         return Response(data, status=201)
+
+
+class PaiementSimulationView(APIView):
+    permission_classes = [IsAuthenticated, IsVoyageur]
+
+    @extend_schema(
+        request=PaiementSimulationRequestSerializer,
+        responses={200: PaiementSerializer},
+        description=(
+            "Simule un résultat de paiement. Disponible uniquement en "
+            "développement et lorsque le fournisseur SIMULATION est activé."
+        ),
+    )
+    def post(self, request, pk):
+        if (
+            not settings.DEBUG
+            or not settings.PAYMENT_SIMULATION_ENABLED
+            or settings.PAYMENT_PROVIDER != Paiement.Fournisseur.SIMULATION
+        ):
+            raise PermissionDenied("La simulation de paiement n’est pas activée.")
+
+        serializer = PaiementSimulationRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        payment = simulate_payment_result(
+            paiement_id=pk,
+            voyageur=request.user,
+            resultat=serializer.validated_data["resultat"],
+            operateur=serializer.validated_data.get("operateur"),
+            numero_test=serializer.validated_data.get("numero_test"),
+        )
+        return Response(PaiementSerializer(payment).data)
 
 
 class PaiementDetailView(generics.RetrieveAPIView):
@@ -115,12 +158,16 @@ class PaiementDetailView(generics.RetrieveAPIView):
     @extend_schema(
         description=(
             "Retourne l’état du paiement du voyageur connecté et le synchronise "
-            "auprès de FedaPay lorsqu’une transaction est en attente."
+            "auprès de FedaPay lorsqu’un paiement FedaPay est en attente."
         )
     )
     def retrieve(self, request, *args, **kwargs):
         payment = self.get_object()
-        if payment.statut == Paiement.Statut.EN_ATTENTE and payment.reference_fedapay:
+        if (
+            payment.fournisseur == Paiement.Fournisseur.FEDAPAY
+            and payment.statut == Paiement.Statut.EN_ATTENTE
+            and payment.reference_fedapay
+        ):
             payment = refresh_fedapay_payment(payment=payment)
         return Response(self.get_serializer(payment).data)
 
