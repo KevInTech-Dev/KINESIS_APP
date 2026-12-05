@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import BrandMark from "@/components/brand-mark";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -16,6 +16,10 @@ import { getPublicCities } from "@/lib/public-cities";
 import { isUserProfile, type UserProfile } from "@/lib/user-profile";
 import { useListPagination } from "@/components/list-pagination";
 import { cacheVoyages } from "@/lib/voyage-cache";
+import ThemeToggle from "@/components/theme-toggle";
+import HomeTogoMap, {
+  normalizeMapCityName,
+} from "@/components/home-togo-map";
 
 type IconName =
   | "arrow"
@@ -146,26 +150,18 @@ function isVoyage(value: unknown): value is Voyage {
   );
 }
 
-const benefits: { icon: IconName; title: string; text: string }[] = [
+const bookingSteps = [
   {
-    icon: "ticket",
-    title: "Réservez simplement",
-    text: "Choisissez votre trajet et le nombre de places directement en ligne.",
+    title: "Choisissez votre trajet",
+    text: "Départ, arrivée, date : comparez les horaires et les offres des compagnies au même endroit.",
   },
   {
-    icon: "shield",
-    title: "Voyagez sereinement",
-    text: "Retrouvez les informations de votre réservation dans votre espace.",
+    title: "Sélectionnez vos sièges",
+    text: "Renseignez les passagers, puis choisissez vos places sur le plan du bus.",
   },
   {
-    icon: "wifi",
-    title: "Le confort à bord",
-    text: "Consultez les informations communiquées par votre compagnie.",
-  },
-  {
-    icon: "headphones",
-    title: "Une équipe à vos côtés",
-    text: "Kinesis vous accompagne à chaque étape de votre réservation.",
+    title: "Payez et voyagez",
+    text: "Réglez en ligne et retrouvez votre billet électronique avec son code QR.",
   },
 ];
 
@@ -255,6 +251,7 @@ function BookingSearchForm({
             required
           >
             {cities.length === 0 ? <option value="">Chargement…</option> : null}
+            {cities.length > 0 ? <option value="">Choisir une ville</option> : null}
             {cities.map((city) => (
               <option key={city.id_ville} value={city.id_ville}>{city.nom}</option>
             ))}
@@ -285,6 +282,7 @@ function BookingSearchForm({
             required
           >
             {cities.length === 0 ? <option value="">Chargement…</option> : null}
+            {cities.length > 0 ? <option value="">Choisir une ville</option> : null}
             {cities.map((city) => (
               <option key={city.id_ville} value={city.id_ville}>{city.nom}</option>
             ))}
@@ -430,12 +428,24 @@ export default function HomePage() {
               : "",
           );
           if (cityList.length > 0) {
-            setFrom((current) => current || cityList[0].id_ville);
+            const preferredDeparture =
+              cityList.find(
+                (city) => normalizeMapCityName(city.nom) === "lome",
+              ) ?? cityList[0];
+            const preferredArrival =
+              cityList.find(
+                (city) =>
+                  normalizeMapCityName(city.nom) === "kara" &&
+                  city.id_ville !== preferredDeparture.id_ville,
+              ) ??
+              cityList.find(
+                (city) => city.id_ville !== preferredDeparture.id_ville,
+              );
+            setFrom((current) => current || preferredDeparture.id_ville);
             setTo(
               (current) =>
                 current ||
-                cityList.find((city) => city.id_ville !== cityList[0].id_ville)
-                  ?.id_ville ||
+                preferredArrival?.id_ville ||
                 "",
             );
           }
@@ -510,6 +520,21 @@ export default function HomePage() {
     setTo(from);
   }
 
+  function selectMapCity(cityId: string) {
+    if (!from || to) {
+      setFrom(cityId);
+      setTo("");
+      return;
+    }
+
+    if (cityId === from) {
+      setTo("");
+      return;
+    }
+
+    setTo(cityId);
+  }
+
   async function searchTrips(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSearchResults(null);
@@ -559,9 +584,9 @@ export default function HomePage() {
       setSearchResultCount(matchingTrips.count);
       if (suitableTrips.length === 0) {
         setSearchMessage("");
-        toast.info(
-            "Aucun départ ne correspond à ces critères. Essayez une autre date ou un autre trajet.",
-            { duration: 10_000 },
+        toast.warning(
+          "Aucun départ ne correspond à ces critères. Essayez une autre date ou un autre trajet.",
+          { duration: 10_000, className: "home-search-empty-toast" },
         );
       } else {
         setSearchMessage(
@@ -587,21 +612,15 @@ export default function HomePage() {
       >
         <div className="header-inner">
           <a className="brand" href="#accueil" aria-label="Kinesis, accueil">
-            <Image
-              src="/kinesis-mark.png"
-              width={48}
-              height={48}
-              alt=""
-              priority
-              className="brand__mark"
-            />
+            <BrandMark width={48} height={48} className="brand__mark" />
             <span>KINESIS</span>
           </a>
 
           <nav className="main-nav" aria-label="Navigation principale">
             <a href="#accueil">Accueil</a>
-            <Link href="/voyages">Voyages</Link>
-            <a href="#avantages">Pourquoi Kinesis ?</a>
+            <Link href="/voyages">Trajets</Link>
+            <a href="#how">Comment ça marche</a>
+            <a href="#cta">Compagnies</a>
           </nav>
 
           <Link
@@ -622,6 +641,8 @@ export default function HomePage() {
             {profile ? "Profil" : "Connexion"}
           </Link>
 
+          <ThemeToggle />
+
           <button
             className="menu-button"
             type="button"
@@ -637,9 +658,12 @@ export default function HomePage() {
             <a href="#accueil" onClick={() => setMenuOpen(false)}>
               Accueil
             </a>
-            <Link href="/voyages" onClick={() => setMenuOpen(false)}>Voyages</Link>
-            <a href="#avantages" onClick={() => setMenuOpen(false)}>
-              Pourquoi Kinesis ?
+            <Link href="/voyages" onClick={() => setMenuOpen(false)}>Trajets</Link>
+            <a href="#how" onClick={() => setMenuOpen(false)}>
+              Comment ça marche
+            </a>
+            <a href="#cta" onClick={() => setMenuOpen(false)}>
+              Compagnies
             </a>
             <Link
               className={profile ? "mobile-profile-link" : undefined}
@@ -661,142 +685,109 @@ export default function HomePage() {
         ) : null}
       </header>
 
-      <main>
-        <section className="hero" id="accueil">
-          <div className="hero__inner">
-            <div className="hero__copy">
-              <p className="eyebrow eyebrow--hero">
-                <span />
-                Voyages en bus au Togo
-              </p>
-              <h1>
-                <span className="hero__title-line">Votre prochain voyage</span>
-                <span>commence ici.</span>
-              </h1>
-              <p className="hero__description">
-                Comparez les départs, choisissez votre itinéraire et réservez
-                votre place en quelques clics.
-              </p>
-              <a className="hero-cta hero-cta--desktop" href="#recherche">
-                Rechercher un voyage
-                <span>
-                  <Icon name="arrow" />
-                </span>
-              </a>
-              <p className="hero__note">
-                Retrouvez vos réservations et billets dans votre espace personnel.
-              </p>
-            </div>
-            <div className="hero__gallery" aria-label="Autocar et intérieur de bus">
-              <div className="hero__photo hero__photo--main">
-                <Image
-                  src="/images/hero-bus-interior.png"
-                  alt="Sièges lumineux à l’intérieur d’un autocar"
-                  fill
-                  priority
-                  sizes="(max-width: 700px) 94vw, (max-width: 960px) 52vw, 600px"
+      <main className="home-v2">
+        <section className="home-intro" id="accueil">
+          <div className="home-intro__inner">
+            <div className="home-intro__content">
+              <div className="home-intro__copy">
+                <p className="home-intro__eyebrow">
+                  <span aria-hidden="true" />
+                  Transport interurbain au Togo
+                </p>
+                <h1>
+                  Tous les bus du Togo. <em>Une seule</em> réservation.
+                </h1>
+                <p className="home-intro__description">
+                  Comparez les compagnies, choisissez votre siège et réservez
+                  votre trajet en quelques clics.
+                </p>
+                <BookingSearchForm
+                  id="search-form"
+                  cities={cities}
+                  from={from}
+                  to={to}
+                  date={date}
+                  minimumDate={minimumDate}
+                  passengers={passengers}
+                  loadingCities={loadingCities}
+                  searching={searching}
+                  onFromChange={setFrom}
+                  onToChange={setTo}
+                  onDateChange={setDate}
+                  onPassengersChange={setPassengers}
+                  onSwap={swapCities}
+                  onSubmit={searchTrips}
                 />
+                {cityError || tripError ? (
+                  <div className="api-notice" role="status">
+                    <strong>Informations de voyage indisponibles.</strong>
+                    {cityError ? <span>Villes : {cityError}</span> : null}
+                    {tripError ? <span>Départs : {tripError}</span> : null}
+                  </div>
+                ) : null}
+                {searchMessage ? (
+                  <div
+                    className="search-feedback"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span className="search-feedback__icon">
+                      <Icon name={searchResults?.length ? "check" : "ticket"} />
+                    </span>
+                    <p>{searchMessage}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchMessage("");
+                        setSearchResults(null);
+                        setSearchResultCount(0);
+                      }}
+                      aria-label="Fermer le résultat"
+                    >
+                      <Icon name="x" />
+                    </button>
+                  </div>
+                ) : null}
               </div>
-              <div className="hero__photo hero__photo--inset">
-                <Image
-                  src="/images/hero-bus-terminal.png"
-                  alt="Autocar et voyageurs dans une gare routière au Togo"
-                  fill
-                  sizes="(max-width: 700px) 54vw, (max-width: 960px) 30vw, 324px"
-                />
-                <span className="hero__photo-tag">À bord</span>
-              </div>
+              <aside className="home-intro__benefits" aria-label="Avantages KINESIS">
+                <p>Du départ au billet, tout se fait ici.</p>
+                <ul>
+                  <li><Icon name="check" />Comparez les compagnies</li>
+                  <li><Icon name="check" />Choisissez votre siège</li>
+                  <li><Icon name="ticket" />Retrouvez votre billet QR</li>
+                </ul>
+              </aside>
             </div>
-            <button
-              className="hero-cta hero-cta--mobile"
-              type="button"
-              onClick={() => setSearchDialogOpen(true)}
-            >
-              Rechercher un voyage
-              <span><Icon name="arrow" /></span>
-            </button>
-          </div>
-        </section>
-
-        <section
-          className="booking-section"
-          id="recherche"
-          aria-labelledby="booking-heading"
-        >
-          <div className="booking-section__inner">
-            <div className="booking-section__heading">
-              <p className="eyebrow eyebrow--section">
-                <span className="eyebrow__line" />
-                <span className="eyebrow__label">Votre prochain trajet</span>
-                <span className="eyebrow__line" />
-              </p>
-              <h2 id="booking-heading">
-                Où souhaitez-vous <span>aller ?</span>
-              </h2>
-              <p>
-                Choisissez votre itinéraire et votre date pour découvrir les
-                prochains départs.
-              </p>
-            </div>
-            <BookingSearchForm
-              id="search-form"
+            <HomeTogoMap
               cities={cities}
               from={from}
               to={to}
-              date={date}
-              minimumDate={minimumDate}
-              passengers={passengers}
-              loadingCities={loadingCities}
-              searching={searching}
-              onFromChange={setFrom}
-              onToChange={setTo}
-              onDateChange={setDate}
-              onPassengersChange={setPassengers}
-              onSwap={swapCities}
-              onSubmit={searchTrips}
+              onSelectCity={selectMapCity}
+              onReset={() => {
+                setFrom("");
+                setTo("");
+              }}
             />
+          </div>
+        </section>
 
-            {cityError || tripError ? (
-              <div className="api-notice" role="status">
-                <strong>Informations de voyage indisponibles.</strong>
-                {cityError ? <span>Villes : {cityError}</span> : null}
-                {tripError ? <span>Départs : {tripError}</span> : null}
-              </div>
-            ) : null}
-
-            <div className="trust-row">
-              <span>
-                <Icon name="shield" /> Paiement sécurisé
-              </span>
-              <span>
-                <Icon name="ticket" /> Billet instantané
-              </span>
-              <span>
-                <Icon name="headphones" /> Assistance à vos côtés
-              </span>
-            </div>
-
-            {searchMessage ? (
-              <div className="search-feedback" role="status" aria-live="polite">
-                <span className="search-feedback__icon">
-                  <Icon
-                    name={searchResults?.length ? "check" : "ticket"}
-                  />
+        <section className="home-how" id="how">
+          <div className="home-section-heading">
+            <h2>Réserver en trois étapes</h2>
+            <p>
+              Un parcours guidé, de la recherche au billet dans votre téléphone.
+            </p>
+          </div>
+          <div className="home-steps">
+            {bookingSteps.map((step, index) => (
+              <article className="home-step" key={step.title}>
+                <span className="home-step__number">
+                  {String(index + 1).padStart(2, "0")}
                 </span>
-                <p>{searchMessage}</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchMessage("");
-                    setSearchResults(null);
-                    setSearchResultCount(0);
-                  }}
-                  aria-label="Fermer le résultat"
-                >
-                  <Icon name="x" />
-                </button>
-              </div>
-            ) : null}
+                <h3>{step.title}</h3>
+                <p>{step.text}</p>
+              </article>
+            ))}
           </div>
         </section>
 
@@ -883,36 +874,18 @@ export default function HomePage() {
           ) : null}
         </section>
 
-        <section className="benefits-section" id="avantages">
-          <div className="benefits-inner">
-            <div className="section-heading">
-              <p className="eyebrow eyebrow--section">
-                <span className="eyebrow__line" />
-                <span className="eyebrow__label">
-                  Simple. Rapide. Sans attente.
-                </span>
-                <span className="eyebrow__line" />
-              </p>
-              <h2>
-                Votre voyage commence <span>avant le départ.</span>
-              </h2>
-              <p className="section-heading__description">
-                Kinesis rassemble les compagnies et les voyageurs dans une
-                expérience pensée pour les déplacements au Togo.
-              </p>
-            </div>
-            <div className="benefit-grid">
-              {benefits.map((benefit) => (
-                <article className="benefit-card" key={benefit.title}>
-                  <span className="benefit-card__icon">
-                    <Icon name={benefit.icon} />
-                  </span>
-                  <h3>{benefit.title}</h3>
-                  <p>{benefit.text}</p>
-                </article>
-              ))}
-            </div>
+        <section className="home-partner" id="cta">
+          <div>
+            <p className="home-partner__eyebrow">Vous êtes une compagnie ?</p>
+            <h2>Faites voyager plus de monde avec KINESIS.</h2>
+            <p>
+              Publiez vos trajets, gérez vos gares et votre équipe, et touchez
+              plus de voyageurs.
+            </p>
           </div>
+          <Link className="home-partner__button" href="/inscription-compagnie">
+            Devenir partenaire <Icon name="arrow" />
+          </Link>
         </section>
       </main>
 
@@ -955,24 +928,22 @@ export default function HomePage() {
 
       <footer className="site-footer">
         <div className="footer-main">
-          <a className="brand" href="#accueil" aria-label="Kinesis, accueil">
-            <Image
-              src="/kinesis-mark.png"
-              width={48}
-              height={48}
-              alt=""
-              className="brand__mark"
-            />
-            <span>KINESIS</span>
-          </a>
-          <p>Le Togo en mouvement, avec vous.</p>
+          <div className="site-footer__brand">
+            <a className="brand" href="#accueil" aria-label="Kinesis, accueil">
+              <BrandMark width={48} height={48} className="brand__mark" />
+              <span>KINESIS</span>
+            </a>
+            <p>Le Togo en mouvement, avec vous.</p>
+          </div>
           <nav aria-label="Navigation de pied de page">
-            <a href="#avantages">À propos</a>
-            <Link href="/voyages">Voyages</Link>
+            <Link href="/voyages">Trajets</Link>
+            <a href="#how">Comment ça marche</a>
+            <Link href="/inscription-compagnie">Devenir partenaire</Link>
           </nav>
         </div>
         <div className="footer-bottom">
-          © Kinesis. Tous droits réservés.
+          <span>© KINESIS — Tous droits réservés.</span>
+          <span>Plateforme de réservation interurbaine au Togo.</span>
         </div>
       </footer>
     </div>

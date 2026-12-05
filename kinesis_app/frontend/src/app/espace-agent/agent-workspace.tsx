@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import BrandMark from "@/components/brand-mark";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -884,7 +884,7 @@ export default function AgentWorkspace() {
     return (
       <main className="agent-password-page">
         <Link className="agent-brand" href="/" aria-label="Kinesis, accueil">
-          <Image src="/kinesis-mark.png" width={44} height={44} alt="" priority />
+          <BrandMark width={44} height={44} />
           <span>KINESIS</span>
         </Link>
         <section className="agent-password-card">

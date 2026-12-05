@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import BrandMark from "@/components/brand-mark";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -351,7 +351,7 @@ export default function AuthPage() {
       className={`auth-page ${mode === "register" && !verificationPending ? "auth-page--register" : ""} ${mode === "login" && !verificationPending ? "auth-page--login" : ""}`}
     >
       <Link className="auth-brand" href="/" aria-label="Kinesis, accueil">
-        <Image src="/kinesis-mark.png" width={48} height={48} alt="" priority />
+        <BrandMark width={48} height={48} />
         <span>KINESIS</span>
       </Link>
 

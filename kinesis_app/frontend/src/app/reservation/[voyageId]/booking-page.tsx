@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import BrandMark from "@/components/brand-mark";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -471,13 +471,7 @@ export default function BookingPage({
       <VoyagesPageHeader currentPage="detail" />
       <header className="booking-header">
         <Link className="traveler-brand" href="/" aria-label="Kinesis, accueil">
-          <Image
-            src="/kinesis-mark.png"
-            width={42}
-            height={42}
-            alt=""
-            priority
-          />
+          <BrandMark width={42} height={42} />
           <span>KINESIS</span>
         </Link>
         {profile ? (

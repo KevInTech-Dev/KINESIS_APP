@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import BrandMark from "@/components/brand-mark";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -653,9 +653,11 @@ function CompanySidebar({
               className="company-sidebar__brand"
             >
               <Link href="/">
-                <span className="kinesis-logo-mark company-sidebar__brand-mark">
-                  <Image src="/kinesis-mark.png" width={34} height={34} alt="" priority />
-                </span>
+                <BrandMark
+                  width={34}
+                  height={34}
+                  className="kinesis-logo-mark company-sidebar__brand-mark"
+                />
                 <span>KINESIS</span>
               </Link>
             </SidebarMenuButton>

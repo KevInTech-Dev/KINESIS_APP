@@ -24,6 +24,17 @@ depuis `/api/v1/voyages/`. Les routes Next.js `/api/villes` et `/api/voyages`
 servent de proxy serveur vers Django ; le navigateur n’appelle donc pas
 directement l’API Django.
 
+La carte de la page d’accueil est une carte vectorielle centrée sur le Togo :
+elle distingue ses cinq régions administratives et affiche les principales
+villes, sans fond de carte mondial. Les limites proviennent de geoBoundaries
+(source OpenStreetMap, licence ODbL 1.0) ; les régions sont mises en évidence
+au survol ou au focus clavier. Le calcul d’itinéraire utilise le service public de
+démonstration OSRM, sans clé API. Les distances et durées sont indicatives,
+basées sur les données routières disponibles et sans trafic en temps réel ;
+elles ne sont pas fournies par Google Maps. Les services publics OSM/OSRM sont
+soumis à leurs politiques d’utilisation et ne garantissent pas de disponibilité
+pour un usage de production à grande échelle.
+
 La page `/connexion` permet de créer un compte voyageur ou de se connecter.
 Les routes `/api/auth/inscription`, `/api/auth/connexion` et
 `/api/auth/deconnexion` relaient les requêtes vers les routes Django

@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import BrandMark from "@/components/brand-mark";
 import Link from "next/link";
 import PasswordInput from "@/components/password-input";
 import PasswordRequirements from "@/components/password-requirements";
@@ -252,7 +252,7 @@ export default function CompanyRegistration() {
       className={`company-registration-page${verificationPending || verificationSubmitted ? " company-registration-page--verification" : ""}`}
     >
       <Link className="auth-brand" href="/" aria-label="Kinesis, accueil">
-        <Image src="/kinesis-mark.png" width={48} height={48} alt="" priority />
+        <BrandMark width={48} height={48} />
         <span>KINESIS</span>
       </Link>
       <section className="company-registration-panel">

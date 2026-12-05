@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import BrandMark from "@/components/brand-mark";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
@@ -148,7 +148,7 @@ export default function AgentActivationForm() {
   return (
     <main className="auth-page">
       <Link className="auth-brand" href="/" aria-label="Kinesis, accueil">
-        <Image src="/kinesis-mark.png" width={48} height={48} alt="" priority />
+        <BrandMark width={48} height={48} />
         <span>KINESIS</span>
       </Link>
       <section className="auth-panel" aria-labelledby="agent-activation-title">

@@ -1,4 +1,4 @@
-const SHELL_CACHE = "kinesis-shell-v5";
+const SHELL_CACHE = "kinesis-shell-v7";
 const STATIC_CACHE = "kinesis-static-v1";
 const OFFLINE_URL = "/offline.html";
 
@@ -9,7 +9,8 @@ self.addEventListener("install", (event) => {
       .then((cache) =>
         cache.addAll([
           OFFLINE_URL,
-          "/kinesis-mark.png",
+          "/kinesis-symbol-light.png",
+          "/kinesis-symbol-dark.png",
           "/icons/icon-192.png",
           "/icons/icon-512.png",
           "/icons/icon-maskable-512.png",
@@ -46,7 +47,8 @@ self.addEventListener("fetch", (event) => {
  
   if (
     url.pathname.startsWith("/icons/") ||
-    url.pathname === "/kinesis-mark.png"
+    url.pathname === "/kinesis-symbol-light.png" ||
+    url.pathname === "/kinesis-symbol-dark.png"
   ) {
     event.respondWith(
       caches.match(request).then((cachedResponse) => {

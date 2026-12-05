@@ -1,9 +1,10 @@
 "use client";
 
-import Image from "next/image";
+import BrandMark from "@/components/brand-mark";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import ProfileAvatar from "@/components/profile-avatar";
+import ThemeToggle from "@/components/theme-toggle";
 import { isUserProfile, type UserProfile } from "@/lib/user-profile";
 
 function getProfileHref(role: string) {
@@ -58,12 +59,7 @@ export default function VoyagesPageHeader({
     <header className="voyages-header">
       <div className="voyages-header__inner">
         <Link className="voyages-brand" href="/" aria-label="Kinesis, accueil">
-          <Image
-            src="/kinesis-mark.png"
-            width={42}
-            height={42}
-            alt=""
-          />
+          <BrandMark width={42} height={42} />
           <span>KINESIS</span>
         </Link>
         <nav className="voyages-header__nav" aria-label="Navigation principale">
@@ -99,6 +95,7 @@ export default function VoyagesPageHeader({
             "Se connecter"
           )}
         </Link>
+        <ThemeToggle />
       </div>
     </header>
   );

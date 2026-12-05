@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import BrandMark from "@/components/brand-mark";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
@@ -1421,7 +1421,7 @@ export default function TravelerDashboard() {
       <header className="traveler-app-header">
         <div className="traveler-app-header__inner">
           <Link className="traveler-app-brand" href="/" aria-label="Kinesis, accueil">
-            <Image src="/kinesis-mark.png" width={38} height={38} alt="" priority />
+            <BrandMark width={38} height={38} />
             <span>KINESIS</span>
           </Link>
 
